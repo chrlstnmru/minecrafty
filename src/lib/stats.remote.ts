@@ -1,6 +1,6 @@
 import { query } from '$app/server';
 
-import { visibleInstanceIds } from '#lib/server/access.js';
+import { visibleInstanceIds } from '#lib/roles/server/access.js';
 import { requireUser } from '#lib/server/auth.js';
 import { overview } from '#lib/server/overview.js';
 import { statsFor } from '#lib/server/stats.js';

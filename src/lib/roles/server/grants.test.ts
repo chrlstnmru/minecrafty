@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { type Permission } from '#lib/permissions.js';
+import { type Permission } from '#lib/roles/permissions.js';
+import { db } from '#lib/server/db/index.js';
+import { instances, roles, users } from '#lib/server/db/schema.js';
+import * as U from '#lib/server/user-admin.js';
 import { makeInstance } from '#test/instance.js';
 import { makeRole } from '#test/roles.js';
 
 import * as A from './access';
-import { db } from './db';
-import { instances, roles, users } from './db/schema';
 import * as G from './grants';
 import * as R from './roles';
-import * as U from './user-admin';
 
 let owner: A.Actor;
 let boss: A.Actor; // rank 70, holds roles.write, roles.assign, users.write panel-wide
@@ -169,7 +169,7 @@ describe('canAssignRole', () => {
 	it('refuses without roles.assign, and for a deleted role', () => {
 		const mid = role('Mid', 50, ['logs']);
 		expect(G.canAssignRole(peer, target(mid)).ok).toBe(false);
-		R.deleteRole(mid);
+		R.deleteRole(owner, mid);
 		expect(G.canAssignRole(boss, target(mid)).reason).toMatch(/not found/);
 	});
 

@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type { Actor } from '#lib/server/access.js';
+import type { Actor } from '#lib/roles/server/access.js';
 
 import * as F from '#lib/server/files.js';
 

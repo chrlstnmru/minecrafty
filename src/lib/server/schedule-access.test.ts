@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { Permission } from '#lib/permissions.js';
+import type { Permission } from '#lib/roles/permissions.js';
 import type { ScheduleAction } from '#lib/schemas/schedules.js';
 
+import * as A from '#lib/roles/server/access.js';
 import { makeInstance } from '#test/instance.js';
 import { makeRole } from '#test/roles.js';
 
-import * as A from './access';
 import { db } from './db';
 import { instances, roles, users } from './db/schema';
 import * as S from './schedules';

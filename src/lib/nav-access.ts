@@ -1,4 +1,4 @@
-import { INSTANCE_PERMISSIONS } from './permissions.js';
+import { INSTANCE_PERMISSIONS } from '#lib/roles/permissions.js';
 
 /** What decides whether a sidebar item shows. No rule means everyone sees it. */
 export type NavRule = {

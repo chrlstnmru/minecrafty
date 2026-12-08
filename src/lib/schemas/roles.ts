@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-import { PERMISSIONS } from '#lib/permissions.js';
+import { PERMISSIONS } from '#lib/roles/permissions.js';
 
 import { idSchema } from './common.js';
 

@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-import type { InstancePermission } from '../permissions.js';
+import type { InstancePermission } from '#lib/roles/permissions.js';
 
 import { parseCron } from '../cron.js';
 import { idSchema } from './common.js';

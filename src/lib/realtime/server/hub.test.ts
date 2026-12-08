@@ -3,10 +3,10 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { Permission } from '#lib/permissions.js';
+import type { Permission } from '#lib/roles/permissions.js';
 
 import { CLOSE_BAD_MESSAGE, CLOSE_SIGNED_OUT, type ServerMessage } from '#lib/realtime/protocol.js';
-import * as A from '#lib/server/access.js';
+import * as A from '#lib/roles/server/access.js';
 import { db } from '#lib/server/db/index.js';
 import { instances, roles, sessions, users } from '#lib/server/db/schema.js';
 import * as jobs from '#lib/server/instance-jobs.js';

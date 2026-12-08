@@ -6,7 +6,7 @@
 	import PlusIcon from '@tabler/icons-svelte/icons/plus';
 	import SearchIcon from '@tabler/icons-svelte/icons/search';
 
-	import type { RoleLock } from '#lib/role-lock.js';
+	import type { RoleLock } from '#lib/roles/role-lock.js';
 
 	import * as SortableList from '#lib/components/flexi-sortable-list/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';

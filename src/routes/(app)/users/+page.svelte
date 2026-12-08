@@ -25,7 +25,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { listInstances } from '#lib/instances.remote.js';
-	import { listRoles } from '#lib/roles.remote.js';
+	import { listRoles } from '#lib/roles/roles.remote.js';
 	import { addUserSchema } from '#lib/schemas/users.js';
 	import {
 		addAccount,

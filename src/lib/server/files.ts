@@ -10,7 +10,8 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 
-import type { Actor } from './access';
+import type { Actor } from '#lib/roles/server/access.js';
+
 import type { ZipEntry } from './zip-writer';
 
 import { assertEditableSize, decodeText, isEditable, MAX_EDIT_BYTES } from '../editable';

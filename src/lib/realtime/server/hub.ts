@@ -3,7 +3,7 @@
 
 import * as v from 'valibot';
 
-import type { InstancePermission } from '#lib/permissions.js';
+import type { InstancePermission } from '#lib/roles/permissions.js';
 
 import { framesFrom } from '#lib/console-frames.js';
 import {
@@ -15,8 +15,8 @@ import {
 	type PanelFeed,
 	type ServerMessage
 } from '#lib/realtime/protocol.js';
+import { check } from '#lib/roles/server/access.js';
 import { idSchema } from '#lib/schemas/common.js';
-import { check } from '#lib/server/access.js';
 import { instanceRevs, visibleProgress } from '#lib/server/instances.js';
 import * as live from '#lib/server/live-server.js';
 import { followLog } from '#lib/server/logs.js';

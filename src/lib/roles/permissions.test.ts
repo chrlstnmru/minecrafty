@@ -19,7 +19,7 @@ import {
 
 // the tab list imports icon components, which the test runner cannot load; its slugs are read as text
 const slugs = [
-	...readFileSync(join(import.meta.dirname, 'instance-modules.ts'), 'utf8').matchAll(
+	...readFileSync(join(import.meta.dirname, '..', 'instance-modules.ts'), 'utf8').matchAll(
 		/slug: '([a-z-]+)'/g
 	)
 ].map((m) => m[1]);

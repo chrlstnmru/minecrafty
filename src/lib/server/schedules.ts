@@ -2,14 +2,14 @@ import { and, eq } from 'drizzle-orm';
 
 import { matches, nextRun, parseCron } from '#lib/cron.js';
 import { formatBytes } from '#lib/format.js';
-import { registry } from '#lib/permissions.js';
+import { registry } from '#lib/roles/permissions.js';
+import { can, type Actor } from '#lib/roles/server/access.js';
 import {
 	SCHEDULE_ACTIONS,
 	SCHEDULE_ACTION_PERMISSION,
 	type ScheduleAction
 } from '#lib/schemas/schedules.js';
 
-import { can, type Actor } from './access';
 import { record } from './audit';
 import { createBackup } from './backups';
 import { db } from './db';

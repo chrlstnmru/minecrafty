@@ -1,5 +1,5 @@
 import { SIDEBAR_COOKIE_NAME } from '#lib/components/ui/sidebar/constants.js';
-import { panelPermissionsFor, permissionsAnywhere } from '#lib/server/access.js';
+import { panelPermissionsFor, permissionsAnywhere } from '#lib/roles/server/access.js';
 import { availableUpdate } from '#lib/server/self-update.js';
 
 import type { LayoutServerLoad } from './$types';

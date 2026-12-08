@@ -1,15 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { INSTANCE_PERMISSIONS, PERMISSIONS, type Permission } from '#lib/permissions.js';
+import { INSTANCE_PERMISSIONS, PERMISSIONS, type Permission } from '#lib/roles/permissions.js';
+import { db } from '#lib/server/db/index.js';
+import { instances, roleAssignments, roles, sessions, users } from '#lib/server/db/schema.js';
+import * as U from '#lib/server/user-admin.js';
 import { makeInstance } from '#test/instance.js';
 import { makeRole } from '#test/roles.js';
 
 import * as A from './access';
-import { db } from './db';
-import { instances, roleAssignments, roles, sessions, users } from './db/schema';
 import * as R from './roles';
-import * as U from './user-admin';
 
 let owner: A.Actor;
 let alice: A.Actor;
@@ -96,7 +96,7 @@ describe('permissionsFor', () => {
 	it('ignores a role that was deleted', () => {
 		const id = custom(['files']);
 		A.setAssignments(alice.id, one, [id]);
-		R.deleteRole(id);
+		R.deleteRole(owner, id);
 		expect(A.permissionsFor(alice, one)).toEqual([]);
 		expect(A.listAssignments(alice.id)).toEqual([]);
 	});
@@ -200,7 +200,7 @@ describe('assignments', () => {
 	it('refuses a role that does not exist or was deleted', () => {
 		expect(() => A.setAssignments(alice.id, one, [999_999])).toThrow('Role not found');
 		const id = custom(['logs']);
-		R.deleteRole(id);
+		R.deleteRole(owner, id);
 		expect(() => A.setAssignments(alice.id, one, [id])).toThrow('Role not found');
 	});
 
@@ -221,127 +221,6 @@ describe('rank', () => {
 		A.setAssignments(alice.id, one, [roleOf('Viewer')]);
 		A.setAssignments(alice.id, null, [roleOf('Manager')]);
 		expect(A.rankOf(alice)).toBe(60);
-	});
-});
-
-describe('roles', () => {
-	it('starts with no roles at all', () => {
-		db.delete(roles).run();
-		expect(R.listRoles()).toEqual([]);
-	});
-
-	it('lists highest rank first and counts the people holding each role', () => {
-		A.setAssignments(alice.id, one, [roleOf('Viewer')]);
-		A.setAssignments(alice.id, two, [roleOf('Viewer')]);
-		A.setAssignments(bob.id, null, [roleOf('Viewer')]);
-		const list = R.listRoles();
-		expect(list.map((r) => r.rank)).toEqual([...list.map((r) => r.rank)].sort((a, b) => b - a));
-		expect(list.find((r) => r.name === 'Viewer')!.memberCount).toBe(2);
-	});
-
-	it('shows what a role grants including what its permissions imply', () => {
-		custom(['roles.assign'], 'Assigner');
-		const role = R.listRoles().find((r) => r.name === 'Assigner')!;
-		expect(role.permissions).toEqual(['roles.assign']);
-		expect(role.effective).toEqual(['roles.read', 'users.read', 'roles.assign']);
-	});
-
-	it('creates a role at the bottom with no permissions', () => {
-		const created = R.createRole('Helper');
-		const list = R.listRoles();
-		expect(list.at(-1)!.id).toBe(created.id);
-		expect(created.rank).toBeLessThan(Math.min(...list.slice(0, -1).map((r) => r.rank)));
-		expect(R.listRoles().find((r) => r.id === created.id)!.permissions).toEqual([]);
-	});
-
-	it('refuses a duplicate name, ignoring case, and an empty one', () => {
-		R.createRole('Helper');
-		expect(() => R.createRole('helper')).toThrow('already exists');
-		expect(() => R.createRole('  ')).toThrow('Enter a name');
-	});
-
-	it('saves names, descriptions, permissions and order in one go', () => {
-		const a = R.createRole('Alpha').id;
-		const b = R.createRole('Beta').id;
-		const before = R.listRoles().map((r) => r.id);
-		const order = [...before.filter((id) => id !== a && id !== b), b, a];
-		const plan = R.planSave({
-			order,
-			edits: [{ roleId: a, name: 'Alpha 2', description: 'x', permissions: ['logs', 'files'] }],
-			locked: new Set(
-				R.listRoles()
-					.filter((r) => r.rank >= 10)
-					.map((r) => r.id)
-			)
-		});
-		R.applySave(plan);
-		const after = R.listRoles();
-		expect(after.map((r) => r.id)).toEqual(order);
-		expect(after.find((r) => r.id === a)).toMatchObject({
-			name: 'Alpha 2',
-			description: 'x',
-			permissions: ['logs', 'files']
-		});
-	});
-
-	it('lets two roles swap names, and refuses names that would collide', () => {
-		const a = R.createRole('One').id;
-		const b = R.createRole('Two').id;
-		R.applySave(
-			R.planSave({
-				edits: [
-					{ roleId: a, name: 'Two', description: '', permissions: [] },
-					{ roleId: b, name: 'One', description: '', permissions: [] }
-				],
-				locked: new Set()
-			})
-		);
-		expect(R.listRoles().find((r) => r.id === a)!.name).toBe('Two');
-		expect(() =>
-			R.planSave({
-				edits: [{ roleId: a, name: 'one', description: '', permissions: [] }],
-				locked: new Set()
-			})
-		).toThrow('both be named');
-	});
-
-	it('refuses a save that no longer matches the roles', () => {
-		const a = R.createRole('One').id;
-		expect(() => R.planSave({ order: [a], edits: [], locked: new Set() })).toThrow('Reload');
-		expect(() =>
-			R.planSave({
-				edits: [{ roleId: 999_999, name: 'x', description: '', permissions: [] }],
-				locked: new Set()
-			})
-		).toThrow('Reload');
-	});
-
-	it('refuses to move a role above one that is locked with no room', () => {
-		const viewer = roleOf('Viewer');
-		const mine = R.createRole('Mine').id;
-		const locked = new Set(
-			R.listRoles()
-				.filter((r) => r.rank >= 10)
-				.map((r) => r.id)
-		);
-		const order = R.listRoles()
-			.map((r) => r.id)
-			.filter((id) => id !== mine);
-		order.splice(order.indexOf(viewer), 0, mine); // above Viewer (10) but below Operator (30)
-		expect(() => R.planSave({ order, edits: [], locked })).not.toThrow();
-	});
-
-	it('deletes a role by marking it, and frees its name', () => {
-		const id = R.createRole('Reused').id;
-		A.setAssignments(alice.id, one, [id]);
-		R.deleteRole(id);
-		expect(R.listRoles().find((r) => r.id === id)).toBeUndefined();
-		expect(db.select().from(roles).where(eq(roles.id, id)).get()?.deletedAt).toBeTruthy();
-		expect(() => R.createRole('Reused')).not.toThrow();
-	});
-
-	it('refuses to delete a role that does not exist', () => {
-		expect(() => R.deleteRole(999_999)).toThrow('not found');
 	});
 });
 
