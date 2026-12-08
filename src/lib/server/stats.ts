@@ -2,7 +2,8 @@ import { sum } from 'drizzle-orm';
 import { statfsSync } from 'node:fs';
 import os from 'node:os';
 
-import { can, visibleInstanceIds, type Actor } from './access';
+import { can, visibleInstanceIds, type Actor } from '#lib/roles/server/access.js';
+
 import { dataDir } from './config';
 import { db } from './db';
 import { backups } from './db/schema';

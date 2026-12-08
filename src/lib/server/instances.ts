@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import type { LaunchSpec, RunnerStatus } from '#runner/protocol.js';
 
 import { canRetryInstall } from '#lib/instance-origin.js';
+import { permissionsFor, visibleInstanceIds, type Actor } from '#lib/roles/server/access.js';
 
-import { permissionsFor, visibleInstanceIds, type Actor } from './access';
 import { backupsDir, instanceDir, runnerCommand, serverDir } from './config';
 import { db } from './db';
 import { instances } from './db/schema';

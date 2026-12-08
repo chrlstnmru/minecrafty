@@ -4,9 +4,10 @@ import { getRequestEvent } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { eq, lt } from 'drizzle-orm';
 
-import type { InstancePermission, PanelPermission } from '#lib/permissions.js';
+import type { InstancePermission, PanelPermission } from '#lib/roles/permissions.js';
 
-import { can, canSee, check } from './access';
+import { can, canSee, check } from '#lib/roles/server/access.js';
+
 import { db } from './db';
 import { sessions, users } from './db/schema';
 import { COOKIE, hashToken, userFromToken, type SessionUser } from './sessions';

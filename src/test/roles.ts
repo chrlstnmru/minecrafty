@@ -1,4 +1,4 @@
-import type { Permission } from '#lib/permissions.js';
+import type { Permission } from '#lib/roles/permissions.js';
 
 import { db } from '#lib/server/db/index.js';
 import { roles } from '#lib/server/db/schema.js';

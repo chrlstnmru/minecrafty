@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Actor } from '#lib/roles/server/access.js';
+
 import { makeInstance } from '#test/instance.js';
 import { holdJob } from '#test/jobs.js';
-
-import type { Actor } from './access';
 
 // Whether the server runs is decided per test; the runner itself is replaced.
 const state = vi.hoisted(() => ({ running: false }));

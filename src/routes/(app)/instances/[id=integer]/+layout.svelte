@@ -25,7 +25,7 @@
 		stopInstance
 	} from '#lib/instances.remote.js';
 	import { followInstance, liveStats } from '#lib/live.svelte.js';
-	import { MODULE_PERMISSION } from '#lib/permissions.js';
+	import { MODULE_PERMISSION } from '#lib/roles/permissions.js';
 
 	import type { LayoutProps } from './$types';
 

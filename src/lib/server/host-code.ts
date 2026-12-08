@@ -1,7 +1,7 @@
 // Files that Java, the loader or the operating system would run as code. Someone who can put one
 // in a server folder can run anything on the host as the panel's user, which is more than any
 // per-server permission is meant to give, so only the owner may add or change them.
-import type { Actor } from './access';
+import type { Actor } from '#lib/roles/server/access.js';
 
 import { fold } from './protected-files';
 

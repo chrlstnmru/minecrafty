@@ -15,8 +15,13 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import { PERMISSIONS, permissionGroup, registry, type Permission } from '#lib/permissions.js';
-	import { LOCK_MESSAGES, type RoleLock } from '#lib/role-lock.js';
+	import {
+		PERMISSIONS,
+		permissionGroup,
+		registry,
+		type Permission
+	} from '#lib/roles/permissions.js';
+	import { LOCK_MESSAGES, type RoleLock } from '#lib/roles/role-lock.js';
 	import { cn } from '#lib/utils.js';
 
 	let {

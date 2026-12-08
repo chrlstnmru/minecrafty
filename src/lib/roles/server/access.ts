@@ -10,10 +10,9 @@ import {
 	type InstancePermission,
 	type PanelPermission,
 	type Permission
-} from '#lib/permissions.js';
-
-import { db } from './db';
-import { instances, roleAssignments, roles } from './db/schema';
+} from '#lib/roles/permissions.js';
+import { db } from '#lib/server/db/index.js';
+import { instances, roleAssignments, roles } from '#lib/server/db/schema.js';
 
 export type Actor = { id: number; role: 'owner' | 'user' };
 

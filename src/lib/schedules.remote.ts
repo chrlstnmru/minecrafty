@@ -2,7 +2,7 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import * as v from 'valibot';
 
-import type { Actor } from '#lib/server/access.js';
+import type { Actor } from '#lib/roles/server/access.js';
 
 import { idSchema } from '#lib/schemas/common.js';
 import {

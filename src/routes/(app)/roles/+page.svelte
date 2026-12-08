@@ -17,7 +17,13 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
-	import { addRole, getRoleAccess, listRoles, removeRole, saveRoles } from '#lib/roles.remote.js';
+	import {
+		addRole,
+		getRoleAccess,
+		listRoles,
+		removeRole,
+		saveRoles
+	} from '#lib/roles/roles.remote.js';
 	import { newRoleSchema } from '#lib/schemas/roles.js';
 
 	import type { RoleDraft } from './role-details.svelte';
