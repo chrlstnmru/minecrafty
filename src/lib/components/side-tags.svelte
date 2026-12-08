@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { sideTags, type Side } from '#lib/mod-list.js';
+	import { sideTags, type Side } from '#lib/mods/mod-list.js';
 
 	let {
 		clientSide,

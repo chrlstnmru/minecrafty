@@ -1,6 +1,6 @@
 // What a pack's files are, for the pages and the server alike.
 
-import type { ModListItem } from '#lib/mod-list.js';
+import type { ModListItem } from '#lib/mods/mod-list.js';
 
 import { under } from '#lib/paths.js';
 

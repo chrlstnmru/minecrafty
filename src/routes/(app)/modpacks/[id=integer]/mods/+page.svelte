@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 
-	import type { ModListItem } from '#lib/mod-list.js';
+	import type { ModListItem } from '#lib/mods/mod-list.js';
 
 	import InstalledBrowseTabs from '#lib/components/installed-browse-tabs.svelte';
 	import ModList from '#lib/components/mod-list.svelte';

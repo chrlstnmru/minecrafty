@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
 
-import { exportEntries } from '#lib/modpacks/server/local-packs.js';
+import { exportEntries } from '#lib/modpacks/server/pack-transfer.js';
 import { requirePanel } from '#lib/server/auth.js';
 import { zipStream } from '#lib/server/zip-writer.js';
 

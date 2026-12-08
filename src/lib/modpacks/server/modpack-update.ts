@@ -2,13 +2,13 @@ import { createReadStream, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { sha1 } from '#lib/files/server/change-set.js';
-import { writeBackup } from '#lib/server/backups.js';
 import {
 	disabledPath,
 	forgetFiles,
 	isDisabled,
 	setFileEnabled
-} from '#lib/server/installed-mods.js';
+} from '#lib/mods/server/installed-mods.js';
+import { writeBackup } from '#lib/server/backups.js';
 import * as jobs from '#lib/server/instance-jobs.js';
 import { getInstance, serverDir } from '#lib/server/instances.js';
 import { javaChoiceAfter, requiredJavaMajor } from '#lib/server/java.js';
@@ -18,8 +18,36 @@ import { mergeStaged } from '#lib/server/staged-install.js';
 import { readManifest, writeManifest, type PackManifest } from './modpack-manifest';
 import { downloadFiles, packFileHashes, trackMods, type LoadedPack } from './modpacks';
 import { safeJoin, type IndexFile } from './mrpack';
-import { decide } from './pack-diff';
 import { packSourceOf, type ModpackInfo } from './pack-source';
+
+type Decision = 'nothing' | 'add' | 'update' | 'remove' | 'kept' | 'conflict';
+
+/**
+ * What an update does to one file, from three hashes: `installed` is what the old pack version
+ * put there (undefined when it did not list the file), `wanted` is what the new version has
+ * (undefined when it drops the file), and `current` is what is on disk now (null when missing).
+ *
+ * A file the player changed is never overwritten or removed: `kept` when the pack did not touch
+ * it before, `conflict` when both the pack and the player changed it. A file the player deleted
+ * stays deleted, and one that already matches the new version needs nothing.
+ */
+function decide(
+	installed: string | undefined,
+	wanted: string | undefined,
+	current: string | null
+): Decision {
+	if (wanted === undefined) {
+		if (installed === undefined || current === null) return 'nothing';
+		return current === installed ? 'remove' : 'kept';
+	}
+	if (installed === wanted) return 'nothing';
+	if (installed === undefined) {
+		if (current === null) return 'add';
+		return current === wanted ? 'nothing' : 'kept';
+	}
+	if (current === null || current === wanted) return 'nothing';
+	return current === installed ? 'update' : 'conflict';
+}
 
 async function hashFile(path: string) {
 	const hash = new Bun.CryptoHasher('sha1');

@@ -2,7 +2,8 @@ import { error, json } from '@sveltejs/kit';
 
 import { assertMayWriteCode } from '#lib/files/server/file-policy.js';
 import { BATCH_FILES } from '#lib/files/upload-limits.js';
-import { getPack, saveOverrides } from '#lib/modpacks/server/local-packs.js';
+import { getPack } from '#lib/modpacks/server/local-packs.js';
+import { saveOverrides } from '#lib/modpacks/server/pack-configs.js';
 import { record } from '#lib/server/audit.js';
 import { requirePanel } from '#lib/server/auth.js';
 

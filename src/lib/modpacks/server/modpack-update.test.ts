@@ -40,7 +40,11 @@ vi.mock('./local-packs', async (original) => ({
 		const pack = fake.builder.get(packId);
 		if (!pack) throw new Error('Pack not found');
 		return pack;
-	},
+	}
+}));
+
+vi.mock('./pack-transfer', async (original) => ({
+	...(await original<typeof import('./pack-transfer')>()),
 	loadLocalPack: async (packId: number) => fake.builder.get(packId)!.loaded
 }));
 
@@ -452,6 +456,35 @@ describe('changes the player made', () => {
 		});
 		await run('V2');
 		expect(read('mods/new.jar')).toBe('the player had this');
+	});
+
+	it('leaves untouched or already-matching player files alone across add, keep, and drop', async () => {
+		await installV1({
+			'mods/same-edited.jar': 'a1',
+			'mods/same-deleted.jar': 'a1',
+			'mods/drop-edited.jar': 'a1',
+			'mods/drop-gone.jar': 'a1'
+		});
+		put('mods/same-edited.jar', 'player');
+		rmSync(join(root, 'mods/same-deleted.jar'));
+		put('mods/drop-edited.jar', 'player');
+		rmSync(join(root, 'mods/drop-gone.jar'));
+		put('mods/already-new.jar', 'b2');
+		await makePack({
+			versionId: 'V2',
+			versionNumber: '2.0',
+			files: {
+				'mods/same-edited.jar': 'a1',
+				'mods/same-deleted.jar': 'a1',
+				'mods/already-new.jar': 'b2'
+			}
+		});
+
+		const preview = await U.previewModpackUpdate(id, 'V2', { replaceConfigs: false });
+		expect(preview.added).toEqual([]);
+		expect(preview.updated).toEqual([]);
+		expect(preview.remove).toEqual([]);
+		expect(preview.kept).toEqual(['mods/drop-edited.jar']);
 	});
 });
 

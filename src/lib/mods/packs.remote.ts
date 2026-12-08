@@ -1,6 +1,7 @@
 import { command, form, query } from '$app/server';
 import * as v from 'valibot';
 
+import * as packs from '#lib/mods/server/packs.js';
 import {
 	idSchema,
 	projectIdSchema,
@@ -12,7 +13,6 @@ import { record } from '#lib/server/audit.js';
 import { requirePermission } from '#lib/server/auth.js';
 import { userFacing } from '#lib/server/http.js';
 import { run } from '#lib/server/instance-jobs.js';
-import * as packs from '#lib/server/packs.js';
 
 const id = idSchema;
 const projectId = projectIdSchema;

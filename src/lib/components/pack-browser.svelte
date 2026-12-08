@@ -14,8 +14,8 @@
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { searchPackMods, searchPackResourcePacks } from '#lib/modpacks/builder.remote.js';
-	import { searchMods } from '#lib/mods.remote.js';
-	import { searchPacks } from '#lib/packs.remote.js';
+	import { searchMods } from '#lib/mods/mods.remote.js';
+	import { searchPacks } from '#lib/mods/packs.remote.js';
 	import { UrlParam } from '#lib/url-param.svelte.js';
 
 	let {

@@ -2,8 +2,9 @@ import type { instances } from '#lib/server/db/schema.js';
 
 import { originOf } from '#lib/instance-origin.js';
 
-import { getPack, loadLocalPack, localPackSource, localRevisionId } from './local-packs';
+import { getPack } from './local-packs';
 import { listModpackVersions, loadModpack, type LoadedPack, type ModpackVersion } from './modpacks';
+import { loadLocalPack, localPackSource, localRevisionId } from './pack-transfer';
 
 type InstanceRow = typeof instances.$inferSelect;
 
