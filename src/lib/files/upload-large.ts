@@ -4,7 +4,7 @@ import {
 	finishUpload,
 	uploadPiece,
 	uploadProgress
-} from '#lib/files.remote.js';
+} from '#lib/files/files.remote.js';
 
 import type { UploadItem } from './upload-entries.js';
 

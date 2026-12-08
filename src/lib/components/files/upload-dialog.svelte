@@ -2,13 +2,13 @@
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import type { UploadItem } from '#lib/upload-entries.js';
+	import type { UploadItem } from '#lib/files/upload-entries.js';
 
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import Uploader from '#lib/components/uploader/uploader.svelte';
-	import { uploadFiles } from '#lib/files.remote.js';
-	import { discardLarge, uploadLarge } from '#lib/upload-large.js';
-	import { MAX_FILE_BYTES } from '#lib/upload-limits.js';
+	import { uploadFiles } from '#lib/files/files.remote.js';
+	import { discardLarge, uploadLarge } from '#lib/files/upload-large.js';
+	import { MAX_FILE_BYTES } from '#lib/files/upload-limits.js';
 
 	let {
 		open = $bindable(false),

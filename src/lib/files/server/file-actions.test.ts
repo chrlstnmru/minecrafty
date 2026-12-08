@@ -8,11 +8,13 @@ import { makeInstance } from '#test/instance.js';
 import { holdJob } from '#test/jobs.js';
 
 // Whether the server runs is decided per test; the runner itself is replaced.
-const state = vi.hoisted(() => ({ running: false }));
+const state = vi.hoisted(() => ({ running: false, onStatus: null as (() => void) | null }));
 
-vi.mock('./runner-client', () => ({
-	status: async () =>
-		state.running ? { state: 'running', pid: 1, startedAt: 0, exitCode: null } : null,
+vi.mock('#lib/server/runner-client.js', () => ({
+	status: async () => {
+		state.onStatus?.();
+		return state.running ? { state: 'running', pid: 1, startedAt: 0, exitCode: null } : null;
+	},
 	send: async () => true,
 	subscribe: async () => null
 }));
@@ -20,7 +22,8 @@ vi.mock('./runner-client', () => ({
 const F = await import('./files');
 const { addFile, moveEntries, moveEntry, removeEntries, removeEntry, saveFile, saveFiles } =
 	await import('#test/file-changes.js');
-const { serverDir } = await import('./instances');
+const { jobState } = await import('#lib/server/instance-jobs.js');
+const { serverDir } = await import('#lib/server/instances.js');
 const uploads = await import('./uploads');
 
 const owner: Actor = { id: 1, role: 'owner' };
@@ -31,6 +34,8 @@ let root: string;
 
 beforeEach(() => {
 	state.running = false;
+	state.onStatus = null;
+	uploads.sweepUploads();
 	id = makeInstance().id;
 	root = serverDir(id);
 	mkdirSync(join(root, 'world'), { recursive: true });
@@ -67,10 +72,13 @@ describe('code files belong to the owner', () => {
 		expect(existsSync(join(root, 'b.txt'))).toBe(true);
 	});
 
-	it('assertMayUpload', async () => {
-		await expect(F.assertMayUpload(member, id, 'mods', 'x.jar')).rejects.toThrow(/Only the owner/);
-		await F.assertMayUpload(owner, id, 'mods', 'x.jar');
-		await F.assertMayUpload(member, id, 'config', 'x.toml');
+	it('beginUpload', async () => {
+		mkdirSync(join(root, 'mods'), { recursive: true });
+		await expect(F.beginUpload(member, id, 'mods', 'x.jar', 10)).rejects.toThrow(/Only the owner/);
+		const s1 = await F.beginUpload(owner, id, 'mods', 'x.jar', 10);
+		uploads.abortUpload(s1.uploadId, id, owner.id);
+		const s2 = await F.beginUpload(member, id, 'config', 'x.toml', 10);
+		uploads.abortUpload(s2.uploadId, id, member.id);
 	});
 });
 
@@ -79,10 +87,10 @@ describe('a running server keeps its world', () => {
 		state.running = true;
 	});
 
-	it('moveEntry, removeEntry and assertMayUpload refuse the world, and only the world', async () => {
+	it('moveEntry, removeEntry and beginUpload refuse the world, and only the world', async () => {
 		await expect(moveEntry(owner, id, 'world', 'old')).rejects.toThrow(/Stop the server/);
 		await expect(removeEntry(id, 'world/level.dat')).rejects.toThrow(/Stop the server/);
-		await expect(F.assertMayUpload(owner, id, 'world', 'x.dat')).rejects.toThrow(/Stop the server/);
+		await expect(F.beginUpload(owner, id, 'world', 'x.dat', 10)).rejects.toThrow(/Stop the server/);
 		await removeEntry(id, 'a.txt');
 		expect(existsSync(join(root, 'a.txt'))).toBe(false);
 	});
@@ -108,7 +116,7 @@ describe('nothing changes while the folder is being restored, installed or updat
 			await refuse(() => addFile(owner, id, '', 'b.txt'), m);
 			await refuse(() => moveEntry(owner, id, 'a.txt', 'c.txt'), m);
 			await refuse(() => removeEntry(id, 'a.txt'), m);
-			await refuse(() => F.assertMayUpload(owner, id, '', 'u.txt'), m);
+			await refuse(() => F.beginUpload(owner, id, '', 'u.txt', 10), m);
 			await refuse(
 				() => F.uploadFiles(owner, id, '', [{ file: file('u.txt'), path: 'u.txt' }], () => {}),
 				m
@@ -362,27 +370,58 @@ describe('uploadFiles', () => {
 });
 
 describe('a chunked upload is checked again when it finishes', () => {
-	it('knows where an upload is headed', () => {
-		const { uploadId } = uploads.beginUpload({
+	const stage = async (actor: Actor, dirRel: string, relPath: string, data = 'hello') => {
+		const { uploadId } = await F.beginUpload(actor, id, dirRel, relPath, data.length);
+		await uploads.writePiece({
+			uploadId,
 			instanceId: id,
-			userId: member.id,
-			dirRel: 'config',
-			relPath: 'big.toml',
-			size: 10
+			userId: actor.id,
+			index: 0,
+			piece: new Blob([data])
 		});
-		expect(uploads.pendingTarget(uploadId, id, member.id)).toEqual({
-			dirRel: 'config',
-			relPath: 'big.toml'
-		});
-		expect(() => uploads.pendingTarget(uploadId, id, owner.id)).toThrow(/no longer available/);
-		uploads.abortUpload(uploadId, id, member.id);
+		return uploadId;
+	};
+
+	it('refuses a world upload if the server started meanwhile', async () => {
+		const uploadId = await stage(owner, 'world', 'big.dat');
+		state.running = true;
+		await expect(F.finishUpload(owner, id, uploadId)).rejects.toThrow(/Stop the server/);
+		expect(existsSync(join(root, 'world/big.dat'))).toBe(false);
 	});
 
-	it('so a server that started meanwhile blocks a world upload', async () => {
-		await F.assertMayUpload(owner, id, 'world', 'big.dat');
-		state.running = true;
-		await expect(F.assertMayUpload(owner, id, 'world', 'big.dat')).rejects.toThrow(
-			/Stop the server/
-		);
+	it('refuses host code if the user is no longer the owner when finishing', async () => {
+		mkdirSync(join(root, 'mods'), { recursive: true });
+		const uploadId = await stage(owner, 'mods', 'mod.jar');
+		const demoted: Actor = { id: owner.id, role: 'user' };
+		await expect(F.finishUpload(demoted, id, uploadId)).rejects.toThrow(/Only the owner/);
+		expect(existsSync(join(root, 'mods/mod.jar'))).toBe(false);
+	});
+
+	it('holds a write job while finishing and refuses when the instance is busy', async () => {
+		const uploadId = await stage(owner, 'world', 'placed.dat');
+		const release = await holdJob(id, 'restore');
+		try {
+			await expect(F.finishUpload(owner, id, uploadId)).rejects.toThrow(/restore is in progress/);
+		} finally {
+			await release();
+		}
+
+		const releaseWrite = await holdJob(id, 'write');
+		try {
+			await expect(F.finishUpload(owner, id, uploadId)).rejects.toThrow(
+				/Files are being added to this server/
+			);
+		} finally {
+			await releaseWrite();
+		}
+
+		let seenJob: string | null = null;
+		state.onStatus = () => {
+			seenJob = jobState(id).job;
+		};
+		expect(await F.finishUpload(owner, id, uploadId)).toBe('placed.dat');
+		expect(seenJob).toBe('write');
+		expect(jobState(id).job).toBeNull();
+		expect(readFileSync(join(root, 'world/placed.dat'), 'utf8')).toBe('hello');
 	});
 });

@@ -11,27 +11,28 @@ import {
 import { basename, dirname, join, relative } from 'node:path';
 
 import type { Actor } from '#lib/roles/server/access.js';
+import type { ZipEntry } from '#lib/server/zip-writer.js';
 
-import type { ZipEntry } from './zip-writer';
+import { assertEditableSize, decodeText, isEditable, MAX_EDIT_BYTES } from '#lib/editable.js';
+import { cleanPath, joinPath } from '#lib/paths.js';
+import { assertWritable, run } from '#lib/server/instance-jobs.js';
+import { getInstance, serverDir } from '#lib/server/instances.js';
+import { isRunning } from '#lib/server/live-server.js';
+import { readProperties } from '#lib/server/server-properties.js';
+import { listZipEntries } from '#lib/server/zip-entries.js';
 
-import { assertEditableSize, decodeText, isEditable, MAX_EDIT_BYTES } from '../editable';
 import { topLevelPaths } from '../file-tree';
-import { cleanPath, joinPath } from '../paths';
 import { SMALL_FILE_BYTES } from '../upload-limits';
 import { applyChanges, safePath, sha1, type Changes, type ChangeRules } from './change-set';
-import { assertMayWriteCode } from './host-code';
-import { assertWritable, run } from './instance-jobs';
-import { getInstance, serverDir } from './instances';
-import { isRunning } from './live-server';
 import {
+	assertMayWriteCode,
 	assertMutable,
 	assertWorldIdle,
 	isProtected,
 	isRewrittenOnStop,
 	isWorldPath
-} from './protected-files';
-import { readProperties } from './server-properties';
-import { listZipEntries } from './zip-entries';
+} from './file-policy';
+import * as uploads from './uploads';
 
 // Everything the file manager does stays inside an instance's server folder. Every path is
 // resolved through `resolveSafe`, which refuses `..`, absolute paths and symlinks pointing out.
@@ -228,16 +229,41 @@ export function describeSelection(instanceId: number, paths: string[]) {
 	return { entries, name: 'files.zip' };
 }
 
-/** Whether `actor` may put a file at `relPath` below `dirRel` now. Checked when an upload begins and again when it finishes. */
-export async function assertMayUpload(
+/** Starts a chunked upload after checking busy state, host code, protected files and world state. */
+export async function beginUpload(
 	actor: Actor,
 	instanceId: number,
 	dirRel: string,
-	relPath: string
+	relPath: string,
+	size: number
 ) {
 	assertWritable(instanceId);
 	assertMayWriteCode(actor, relPath);
-	await assertWorldStopped(instanceId, join(dirRel, relPath), 'uploading into');
+	const target = uploadTarget(instanceId, dirRel, relPath);
+	await assertWorldStopped(instanceId, target.rel, 'uploading into');
+	return uploads.stageUpload({
+		instanceId,
+		userId: actor.id,
+		dirRel,
+		relPath,
+		size,
+		shown: target.shown
+	});
+}
+
+/** Places a finished chunked upload into the server folder while holding a write job. */
+export async function finishUpload(actor: Actor, instanceId: number, uploadId: string) {
+	return uploads.commitUpload(uploadId, instanceId, actor.id, ({ dirRel, relPath }, moveTo) =>
+		run(instanceId, 'write', async () => {
+			assertMayWriteCode(actor, relPath);
+			// checked again now: a link could have appeared in the target folder since the upload began
+			const target = uploadTarget(instanceId, dirRel, relPath);
+			await assertWorldStopped(instanceId, target.rel, 'uploading into');
+			prepareTarget(instanceId, target);
+			moveTo(target.absolute);
+			return target.shown;
+		})
+	);
 }
 
 /**
@@ -267,7 +293,7 @@ export async function uploadFiles(
  * created below `dirRel`. Every part must be a plain name, so it can never climb out, and the
  * result is checked through symlinks. Used by both small-file and chunked uploads.
  */
-export function uploadTarget(instanceId: number, dirRel: string, relPath: string) {
+function uploadTarget(instanceId: number, dirRel: string, relPath: string) {
 	const { absolute: dir, base } = resolveSafe(instanceId, dirRel);
 	if (!statSync(dir).isDirectory()) throw new Error('Not a folder');
 
@@ -284,7 +310,7 @@ export function uploadTarget(instanceId: number, dirRel: string, relPath: string
 }
 
 /** Creates the folders a target needs, then checks again: one of them could be a link pointing out. */
-export function prepareTarget(instanceId: number, target: ReturnType<typeof uploadTarget>) {
+function prepareTarget(instanceId: number, target: ReturnType<typeof uploadTarget>) {
 	mkdirSync(dirname(target.absolute), { recursive: true });
 	resolveSafe(instanceId, target.rel);
 	if (existsSync(target.absolute) && !statSync(target.absolute).isFile())

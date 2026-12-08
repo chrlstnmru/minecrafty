@@ -2,7 +2,7 @@
 // instance file manager's table share. The dragged paths are kept here as well as in the drag data,
 // because a drop target cannot read the data until the drop but must know now whether to light up.
 
-import { canMoveInto, carriedBy, encodeDrag, TREE_DRAG_TYPE } from '#lib/file-tree.js';
+import { canMoveInto, carriedBy, encodeDrag, TREE_DRAG_TYPE } from '#lib/files/file-tree.js';
 
 type Move = (paths: string[], folder: string) => void;
 

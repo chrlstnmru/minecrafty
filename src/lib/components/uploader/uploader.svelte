@@ -19,8 +19,8 @@
 		MAX_ITEMS,
 		readDropped,
 		type UploadItem
-	} from '#lib/upload-entries.js';
-	import { SMALL_FILE_BYTES } from '#lib/upload-limits.js';
+	} from '#lib/files/upload-entries.js';
+	import { SMALL_FILE_BYTES } from '#lib/files/upload-limits.js';
 
 	/**
 	 * Pick or drop files (or a whole folder), review them as attachments, then send them. How they

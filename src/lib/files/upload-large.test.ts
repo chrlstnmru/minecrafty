@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { makeInstance } from './../test/instance';
-import { serverDir } from './server/instances';
+import { serverDir } from '#lib/server/instances.js';
+import { makeInstance } from '#test/instance.js';
+
 import * as uploads from './server/uploads';
 import { discardLarge, uploadLarge, type LargeTarget } from './upload-large';
 import { CHUNK_BYTES } from './upload-limits';
@@ -21,19 +22,15 @@ const net = vi.hoisted(() => ({
 	stallNext: 0
 }));
 
-vi.mock('#lib/files.remote.js', async () => {
+vi.mock('#lib/files/files.remote.js', async () => {
+	const files = await import('./server/files');
 	const server = await import('./server/uploads');
 	const USER = 1;
+	const OWNER = { id: USER, role: 'owner' as const };
 	return {
 		beginUpload: async (a: { id: number; path: string; name: string; size: number }) => {
 			net.calls.push('begin');
-			return server.beginUpload({
-				instanceId: a.id,
-				userId: USER,
-				dirRel: a.path,
-				relPath: a.name,
-				size: a.size
-			});
+			return files.beginUpload(OWNER, a.id, a.path, a.name, a.size);
 		},
 		uploadPiece: async (a: {
 			id: number;
@@ -75,7 +72,7 @@ vi.mock('#lib/files.remote.js', async () => {
 		},
 		finishUpload: async (a: { id: number; uploadId: string }) => {
 			net.calls.push('finish');
-			return server.finishUpload(a.uploadId, a.id, USER);
+			return files.finishUpload(OWNER, a.id, a.uploadId);
 		},
 		abortUpload: async (a: { id: number; uploadId: string }) => {
 			net.calls.push('abort');
@@ -242,6 +239,6 @@ describe('uploadLarge', () => {
 async function sessionIds() {
 	const { readdirSync } = await import('node:fs');
 	const { join: j } = await import('node:path');
-	const { dataDir } = await import('./server/config');
+	const { dataDir } = await import('#lib/server/config.js');
 	return readdirSync(j(dataDir, 'tmp', 'uploads')).map((f) => f.replace(/\.part$/, ''));
 }

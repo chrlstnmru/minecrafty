@@ -1,6 +1,6 @@
 // Turns a flat list of paths into folders inside folders, for the file tree component.
 
-import { joinPath, nameOf, under } from './paths';
+import { joinPath, nameOf, under } from '#lib/paths.js';
 
 type FileNode<T> = { kind: 'file'; name: string; path: string; item: T };
 export type FolderNode<T> = { kind: 'folder'; name: string; path: string; children: TreeNode<T>[] };

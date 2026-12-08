@@ -12,19 +12,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import type { Actor } from '#lib/roles/server/access.js';
+
+import { serverDir } from '#lib/server/instances.js';
 import { makeInstance } from '#test/instance.js';
 
 import { CHUNK_BYTES } from '../upload-limits';
-import { serverDir } from './instances';
+import * as F from './files';
 import * as U from './uploads';
 
 const USER = 1;
+const owner: Actor = { id: USER, role: 'owner' };
 let id: number;
 let root: string;
 let outside: string;
 
-const begin = (relPath: string, size: number, dirRel = '', userId = USER, instanceId = id) =>
-	U.beginUpload({ instanceId, userId, dirRel, relPath, size });
+const begin = (relPath: string, size: number, dirRel = '', actor = owner, instanceId = id) =>
+	F.beginUpload(actor, instanceId, dirRel, relPath, size);
 
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const slice = (data: Buffer, i: number) =>
@@ -57,7 +61,7 @@ beforeEach(() => {
 describe('a normal upload', () => {
 	it('accepts pieces in any order, even repeated, and assembles the exact file', async () => {
 		const data = randomBytes(25 * 1024 * 1024);
-		const session = begin('data/big.bin', data.length);
+		const session = await begin('data/big.bin', data.length);
 		expect(session.pieces).toBe(7);
 
 		for (const i of [3, 0, 6, 1, 5, 2, 4]) await send(session.uploadId, data, i);
@@ -65,13 +69,13 @@ describe('a normal upload', () => {
 		expect(U.uploadStatus(session.uploadId, id, USER).have).toHaveLength(7);
 
 		expect(existsSync(join(root, 'data', 'big.bin'))).toBe(false); // not before finish
-		expect(U.finishUpload(session.uploadId, id, USER)).toBe('data/big.bin');
+		expect(await F.finishUpload(owner, id, session.uploadId)).toBe('data/big.bin');
 		expect(readFileSync(join(root, 'data', 'big.bin')).equals(data)).toBe(true);
 		expect(U._debug()).toEqual({ sessions: 0, files: 0 });
 	});
 
 	it('handles an empty file and an exact multiple of the piece size', async () => {
-		const empty = begin('empty.bin', 0);
+		const empty = await begin('empty.bin', 0);
 		await U.writePiece({
 			uploadId: empty.uploadId,
 			instanceId: id,
@@ -79,21 +83,21 @@ describe('a normal upload', () => {
 			index: 0,
 			piece: new Blob([])
 		});
-		U.finishUpload(empty.uploadId, id, USER);
+		await F.finishUpload(owner, id, empty.uploadId);
 		expect(readFileSync(join(root, 'empty.bin')).length).toBe(0);
 
 		const data = randomBytes(2 * CHUNK_BYTES);
-		const exact = begin('exact.bin', data.length);
+		const exact = await begin('exact.bin', data.length);
 		expect(exact.pieces).toBe(2);
 		await send(exact.uploadId, data, 1);
 		await send(exact.uploadId, data, 0);
-		U.finishUpload(exact.uploadId, id, USER);
+		await F.finishUpload(owner, id, exact.uploadId);
 		expect(readFileSync(join(root, 'exact.bin')).equals(data)).toBe(true);
 	});
 
 	it('replaces an existing file when it finishes', async () => {
 		writeFileSync(join(root, 'replace.txt'), 'old');
-		const s = begin('replace.txt', 3);
+		const s = await begin('replace.txt', 3);
 		await U.writePiece({
 			uploadId: s.uploadId,
 			instanceId: id,
@@ -101,7 +105,7 @@ describe('a normal upload', () => {
 			index: 0,
 			piece: new Blob(['new'])
 		});
-		U.finishUpload(s.uploadId, id, USER);
+		await F.finishUpload(owner, id, s.uploadId);
 		expect(readFileSync(join(root, 'replace.txt'), 'utf8')).toBe('new');
 	});
 });
@@ -109,7 +113,7 @@ describe('a normal upload', () => {
 describe('bad pieces', () => {
 	it('refuses a piece of the wrong size or number, and a damaged one', async () => {
 		const data = randomBytes(10 * 1024 * 1024);
-		const s = begin('bad.bin', data.length);
+		const s = await begin('bad.bin', data.length);
 		await expect(
 			U.writePiece({
 				uploadId: s.uploadId,
@@ -126,46 +130,46 @@ describe('bad pieces', () => {
 
 	it('will not finish with a piece missing, but does once it arrives', async () => {
 		const data = randomBytes(10 * 1024 * 1024);
-		const s = begin('missing.bin', data.length);
+		const s = await begin('missing.bin', data.length);
 		await send(s.uploadId, data, 1);
-		expect(() => U.finishUpload(s.uploadId, id, USER)).toThrow(/incomplete/);
+		await expect(F.finishUpload(owner, id, s.uploadId)).rejects.toThrow(/incomplete/);
 		await send(s.uploadId, data, 0);
 		await send(s.uploadId, data, 2);
-		U.finishUpload(s.uploadId, id, USER);
+		await F.finishUpload(owner, id, s.uploadId);
 		expect(readFileSync(join(root, 'missing.bin')).equals(data)).toBe(true);
 	});
 });
 
 describe('starting with a bad path or size', () => {
-	it.each(['../x.bin', 'a/../../x.bin', '/etc/x.bin', 'C:\\x.bin'])('path %j', (path) => {
-		expect(() => begin(path, 10)).toThrow();
+	it.each(['../x.bin', 'a/../../x.bin', '/etc/x.bin', 'C:\\x.bin'])('path %j', async (path) => {
+		await expect(begin(path, 10)).rejects.toThrow();
 	});
 
-	it('refuses to go through, or into, a symlink pointing outside', () => {
+	it('refuses to go through, or into, a symlink pointing outside', async () => {
 		symlinkSync(outside, join(root, 'escape'));
-		expect(() => begin('escape/x.bin', 10)).toThrow(/leaves the folder/);
-		expect(() => begin('x.bin', 10, 'escape')).toThrow(/leaves the folder/);
+		await expect(begin('escape/x.bin', 10)).rejects.toThrow(/leaves the folder/);
+		await expect(begin('x.bin', 10, 'escape')).rejects.toThrow(/leaves the folder/);
 	});
 
-	it('refuses negative, fractional and over-limit sizes', () => {
-		expect(() => begin('n.bin', -1)).toThrow(/size/);
-		expect(() => begin('n.bin', 1.5)).toThrow(/size/);
-		expect(() => begin('huge.bin', 11 * 1024 ** 3)).toThrow(/at most 10 GB/);
+	it('refuses negative, fractional and over-limit sizes', async () => {
+		await expect(begin('n.bin', -1)).rejects.toThrow(/size/);
+		await expect(begin('n.bin', 1.5)).rejects.toThrow(/size/);
+		await expect(begin('huge.bin', 11 * 1024 ** 3)).rejects.toThrow(/at most 10 GB/);
 	});
 
-	it('refuses a file larger than the free disk space', () => {
-		expect(() => begin('disk.bin', 9 * 1024 ** 4)).toThrow(/at most|disk space/);
+	it('refuses a file larger than the free disk space', async () => {
+		await expect(begin('disk.bin', 9 * 1024 ** 4)).rejects.toThrow(/at most|disk space/);
 	});
 
-	it('caps how many uploads can be in flight', () => {
-		for (let i = 0; i < 32; i++) begin(`m${i}.bin`, 1);
-		expect(() => begin('one-too-many.bin', 1)).toThrow(/Too many/);
+	it('caps how many uploads can be in flight', async () => {
+		for (let i = 0; i < 32; i++) await begin(`m${i}.bin`, 1);
+		await expect(begin('one-too-many.bin', 1)).rejects.toThrow(/Too many/);
 	});
 });
 
 describe('a link appearing after the upload began', () => {
 	it('is caught when the file is put in place, and nothing is written outside', async () => {
-		const s = begin('later/sub/f.bin', 5); // `later` does not exist yet
+		const s = await begin('later/sub/f.bin', 5); // `later` does not exist yet
 		await U.writePiece({
 			uploadId: s.uploadId,
 			instanceId: id,
@@ -174,20 +178,22 @@ describe('a link appearing after the upload began', () => {
 			piece: new Blob(['12345'])
 		});
 		symlinkSync(outside, join(root, 'later'));
-		expect(() => U.finishUpload(s.uploadId, id, USER)).toThrow(/leaves the folder/);
+		await expect(F.finishUpload(owner, id, s.uploadId)).rejects.toThrow(/leaves the folder/);
 		expect(readdirSync(outside)).toEqual(['secret.txt']);
 	});
 });
 
 describe('who may use an upload', () => {
 	it('only the user and instance that started it', async () => {
-		const s = begin('mine.bin', 5);
+		const s = await begin('mine.bin', 5);
 		const piece = new Blob(['12345']);
 		const other = makeInstance().id;
+		const otherUser: Actor = { id: 2, role: 'user' };
 		await expect(
 			U.writePiece({ uploadId: s.uploadId, instanceId: id, userId: 2, index: 0, piece })
 		).rejects.toThrow(/no longer available/);
-		expect(() => U.finishUpload(s.uploadId, other, USER)).toThrow(/no longer available/);
+		await expect(F.finishUpload(owner, other, s.uploadId)).rejects.toThrow(/no longer available/);
+		await expect(F.finishUpload(otherUser, id, s.uploadId)).rejects.toThrow(/no longer available/);
 		expect(() => U.abortUpload(s.uploadId, id, 2)).toThrow(/no longer available/);
 		expect(() => U.uploadStatus('00000000-0000-0000-0000-000000000000', id, USER)).toThrow(
 			/no longer available/
@@ -196,8 +202,8 @@ describe('who may use an upload', () => {
 });
 
 describe('abort and cleanup', () => {
-	it('abort removes the temp file and the session', () => {
-		const s = begin('a.bin', 5);
+	it('abort removes the temp file and the session', async () => {
+		const s = await begin('a.bin', 5);
 		expect(U._debug()).toEqual({ sessions: 1, files: 1 });
 		U.abortUpload(s.uploadId, id, USER);
 		expect(U._debug()).toEqual({ sessions: 0, files: 0 });
@@ -205,7 +211,7 @@ describe('abort and cleanup', () => {
 	});
 
 	it('discards uploads idle for an hour, and keeps newer ones', async () => {
-		const s = begin('old.bin', 5);
+		const s = await begin('old.bin', 5);
 		await U.writePiece({
 			uploadId: s.uploadId,
 			instanceId: id,
@@ -219,14 +225,14 @@ describe('abort and cleanup', () => {
 		expect(U._debug()).toEqual({ sessions: 0, files: 0 });
 	});
 
-	it('the startup sweep clears leftovers', () => {
-		begin('left.bin', 5);
+	it('the startup sweep clears leftovers', async () => {
+		await begin('left.bin', 5);
 		U.sweepUploads();
 		expect(U._debug()).toEqual({ sessions: 0, files: 0 });
 	});
 
-	it('keeps half-sent files out of the instance folder', () => {
-		begin('half.bin', 10);
+	it('keeps half-sent files out of the instance folder', async () => {
+		await begin('half.bin', 10);
 		expect(readdirSync(root)).toEqual([]);
 	});
 });

@@ -137,7 +137,7 @@ const C = {
 };
 const { Zip } = await import('#lib/server/zip.js');
 const { readMrpack } = await import('./mrpack');
-const { assertMayWriteCode } = await import('#lib/server/host-code.js');
+const { assertMayWriteCode } = await import('#lib/files/server/file-policy.js');
 
 beforeEach(() => {
 	db.delete(localPacks).run();

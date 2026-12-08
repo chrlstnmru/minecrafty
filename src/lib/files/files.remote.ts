@@ -2,6 +2,8 @@ import { command, query } from '$app/server';
 import * as v from 'valibot';
 
 import { isEditable } from '#lib/editable.js';
+import * as files from '#lib/files/server/files.js';
+import * as uploads from '#lib/files/server/uploads.js';
 import { joinPath, nameOf, parentOf } from '#lib/paths.js';
 import { idSchema } from '#lib/schemas/common.js';
 import {
@@ -14,10 +16,8 @@ import {
 } from '#lib/schemas/files.js';
 import { record } from '#lib/server/audit.js';
 import { requirePermission } from '#lib/server/auth.js';
-import * as files from '#lib/server/files.js';
 import { userFacing } from '#lib/server/http.js';
 import { isRunning } from '#lib/server/live-server.js';
-import * as uploads from '#lib/server/uploads.js';
 
 const id = idSchema;
 const location = v.object({ id, path: filePathSchema });
@@ -165,16 +165,7 @@ export const beginUpload = command(
 	}),
 	async ({ id: instanceId, path, name, size }) => {
 		const user = requirePermission(instanceId, 'files');
-		return userFacing(async () => {
-			await files.assertMayUpload(user, instanceId, path, name);
-			return uploads.beginUpload({
-				instanceId,
-				userId: user.id,
-				dirRel: path,
-				relPath: name,
-				size
-			});
-		});
+		return userFacing(() => files.beginUpload(user, instanceId, path, name, size));
 	}
 );
 
@@ -208,12 +199,7 @@ export const finishUpload = command(
 	v.object({ id, uploadId, path: filePathSchema }),
 	async ({ id: instanceId, uploadId, path }) => {
 		const user = requirePermission(instanceId, 'files');
-		const shown = await userFacing(async () => {
-			// the server may have started, or the role changed, since the upload began
-			const pending = uploads.pendingTarget(uploadId, instanceId, user.id);
-			await files.assertMayUpload(user, instanceId, pending.dirRel, pending.relPath);
-			return uploads.finishUpload(uploadId, instanceId, user.id);
-		});
+		const shown = await userFacing(() => files.finishUpload(user, instanceId, uploadId));
 		record({ action: 'file.upload', summary: `Uploaded ${shown}`, instanceId });
 		await listFiles({ id: instanceId, path }).refresh();
 		return shown;

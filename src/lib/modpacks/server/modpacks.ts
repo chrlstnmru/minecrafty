@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 
 import type { Loader } from '#lib/server/loaders.js';
 
-import { sha1 } from '#lib/server/change-set.js';
+import { sha1 } from '#lib/files/server/change-set.js';
 import { dataDir } from '#lib/server/config.js';
 import { db } from '#lib/server/db/index.js';
 import { instances } from '#lib/server/db/schema.js';

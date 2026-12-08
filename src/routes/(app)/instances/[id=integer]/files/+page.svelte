@@ -32,7 +32,7 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import type { FileEntry } from '#lib/server/files.js';
+	import type { FileEntry } from '#lib/files/server/files.js';
 
 	import CodeEditor from '#lib/components/config-editor/code-editor.svelte';
 	import DiscardDialog from '#lib/components/discard-dialog.svelte';
@@ -54,10 +54,10 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { formatKind } from '#lib/config-format.js';
-	import { DragMove } from '#lib/drag-move.svelte.js';
 	import { isEditable } from '#lib/editable.js';
-	import { FileDrafts, type SaveResult } from '#lib/file-drafts.svelte.js';
-	import { canMoveInto } from '#lib/file-tree.js';
+	import { DragMove } from '#lib/files/drag-move.svelte.js';
+	import { FileDrafts, type SaveResult } from '#lib/files/file-drafts.svelte.js';
+	import { canMoveInto } from '#lib/files/file-tree.js';
 	import {
 		listFiles,
 		newFile,
@@ -68,11 +68,11 @@
 		removeFiles,
 		renameFile,
 		saveFiles
-	} from '#lib/files.remote.js';
+	} from '#lib/files/files.remote.js';
+	import { readDropped, type UploadItem } from '#lib/files/upload-entries.js';
 	import { insideAny } from '#lib/folder-picker.js';
 	import { formatBytes } from '#lib/format.js';
 	import { joinPath, nameOf, parentOf, under } from '#lib/paths.js';
-	import { readDropped, type UploadItem } from '#lib/upload-entries.js';
 
 	// the route only matches when `[id=integer]` parses, so this is always a number
 	const id = $derived(page.params.id!);

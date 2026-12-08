@@ -17,9 +17,9 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
-import { isEditable, MAX_EDIT_BYTES } from '../editable';
-import { under } from '../paths';
-import { ChangeRefused, refusal, StaleFile } from './http';
+import { isEditable, MAX_EDIT_BYTES } from '#lib/editable.js';
+import { under } from '#lib/paths.js';
+import { ChangeRefused, refusal, StaleFile } from '#lib/server/http.js';
 
 export type Changes = {
 	/** Files or folders to move; a folder moves with everything in it. */

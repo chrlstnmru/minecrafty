@@ -2,17 +2,25 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { serverDir } from '#lib/server/instances.js';
+import { isRunning } from '#lib/server/live-server.js';
 import { addFile, moveEntry, owner, removeEntry, saveFile } from '#test/file-changes.js';
 import { makeInstance } from '#test/instance.js';
 
+import {
+	assertMayWriteCode,
+	assertWorldIdle,
+	isHostCode,
+	isProtected,
+	isRewrittenOnStop,
+	isWorldPath
+} from './file-policy';
 import * as F from './files';
-import { serverDir } from './instances';
-import { isRunning } from './live-server';
-import { assertWorldIdle, isProtected, isRewrittenOnStop, isWorldPath } from './protected-files';
-import * as uploads from './uploads';
+
+const user = { id: 2, role: 'user' as const };
 
 describe('isProtected', () => {
-	it('covers the launcher files and the libraries folder, at the root only', async () => {
+	it('covers the launcher files and the libraries folder, at the root only', () => {
 		for (const p of [
 			'server.jar',
 			'eula.txt',
@@ -32,9 +40,49 @@ describe('isProtected', () => {
 			expect(isProtected(p), p).toBe(false);
 	});
 
-	it('ignores case, trailing dots and spaces, and backslashes', async () => {
+	it('ignores case, trailing dots and spaces, and backslashes', () => {
 		for (const p of ['SERVER.JAR', 'server.jar.', 'server.jar ', 'Libraries\\a\\b.jar'])
 			expect(isProtected(p), p).toBe(true);
+	});
+});
+
+describe('host code', () => {
+	it('knows the files Java, a loader or the system would run', () => {
+		for (const rel of [
+			'plugins/evil.jar',
+			'mods/x.JAR',
+			'mods/x.jar.',
+			'mods\\x.jar ',
+			'Main.class',
+			'start.sh',
+			'start.bat',
+			'tools/run.ps1',
+			'libnative.so',
+			'user_jvm_args.txt',
+			'USER_JVM_ARGS.TXT'
+		])
+			expect(isHostCode(rel), rel).toBe(true);
+	});
+
+	it('leaves config, worlds and disabled mods alone', () => {
+		for (const rel of [
+			'server.properties',
+			'config/sodium.toml',
+			'world/level.dat',
+			'mods/x.jar.disabled',
+			'jar',
+			'',
+			'mods/'
+		])
+			expect(isHostCode(rel), rel).toBe(false);
+	});
+
+	it('lets only the owner write code', () => {
+		expect(() => assertMayWriteCode(user, 'plugins/evil.jar')).toThrow(
+			/Only the owner may add or change evil\.jar/
+		);
+		expect(() => assertMayWriteCode(user, 'config/a.toml')).not.toThrow();
+		expect(() => assertMayWriteCode(owner, 'plugins/evil.jar')).not.toThrow();
 	});
 });
 
@@ -82,15 +130,9 @@ describe('the file manager refuses to touch them', () => {
 		await expect(F.saveUpload(id, '', new File(['x'], 'b.jar'), 'libraries/b.jar')).rejects.toThrow(
 			/cannot be replaced/
 		);
-		expect(() =>
-			uploads.beginUpload({
-				instanceId: id,
-				userId: 1,
-				dirRel: '',
-				relPath: 'server.jar',
-				size: 10
-			})
-		).toThrow(/cannot be replaced/);
+		await expect(F.beginUpload(owner, id, '', 'server.jar', 10)).rejects.toThrow(
+			/cannot be replaced/
+		);
 		expect(readFileSync(join(root, 'server.jar'), 'utf8')).toBe('JAR');
 		await F.saveUpload(id, 'mods', new File(['ok'], 'server.jar')); // elsewhere: allowed
 	});
@@ -101,7 +143,7 @@ describe('the file manager refuses to touch them', () => {
 		expect(readFileSync(join(root, 'eula.txt'), 'utf8')).toBe('eula=true');
 	});
 
-	it('the listing marks them as locked', async () => {
+	it('the listing marks them as locked', () => {
 		const names = Object.fromEntries(
 			F.listDirectory(id, '').entries.map((e) => [e.name, e.locked])
 		);
@@ -111,7 +153,7 @@ describe('the file manager refuses to touch them', () => {
 });
 
 describe('while the server runs', () => {
-	it('recognises the world folders by level-name, case-insensitively', async () => {
+	it('recognises the world folders by level-name, case-insensitively', () => {
 		for (const p of ['world', 'World/region/r.0.0.mca', 'world_nether', 'world_the_end/DIM1'])
 			expect(isWorldPath(p, 'world'), p).toBe(true);
 		for (const p of ['worlds', 'mods/world', 'world.txt', 'world_backup', ''])
@@ -120,7 +162,7 @@ describe('while the server runs', () => {
 		expect(isWorldPath('world', 'survival')).toBe(false);
 	});
 
-	it('refuses to change a world only while running', async () => {
+	it('refuses to change a world only while running', () => {
 		expect(() => assertWorldIdle('world/level.dat', 'world', true, 'deleting from')).toThrow(
 			/Stop the server before deleting from the world/
 		);
@@ -128,14 +170,14 @@ describe('while the server runs', () => {
 		expect(() => assertWorldIdle('mods/a.jar', 'world', true, 'deleting from')).not.toThrow();
 	});
 
-	it('knows which files the server writes back', async () => {
+	it('knows which files the server writes back', () => {
 		for (const p of ['server.properties', 'OPS.json', 'whitelist.json', 'banned-ips.json'])
 			expect(isRewrittenOnStop(p), p).toBe(true);
 		expect(isRewrittenOnStop('config/server.properties')).toBe(false);
 		expect(isRewrittenOnStop('usercache.json')).toBe(false);
 	});
 
-	it('marks them in a listing, using the level-name from server.properties', async () => {
+	it('marks them in a listing, using the level-name from server.properties', () => {
 		writeFileSync(join(root, 'server.properties'), 'level-name=survival\n');
 		writeFileSync(join(root, 'ops.json'), '[]');
 		mkdirSync(join(root, 'survival'));

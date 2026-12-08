@@ -3,6 +3,7 @@ import { getRequestEvent } from '$app/server';
 import { redirect } from '@sveltejs/kit';
 import { sequence, type Handle, type ServerInit } from '@sveltejs/kit/hooks';
 
+import { sweepUploads } from '#lib/files/server/uploads.js';
 import { serveSocketsForDev, serveSocketsWithBun } from '#lib/realtime/server/serve.js';
 import { pruneAudit, setActorProvider } from '#lib/server/audit.js';
 import { hasUsers, userFromCookies } from '#lib/server/auth.js';
@@ -14,7 +15,6 @@ import { addSecurityHeaders } from '#lib/server/security-headers.js';
 import { startUpdateChecks } from '#lib/server/self-update.js';
 import { announceSetupToken } from '#lib/server/setup-token.js';
 import { startStats } from '#lib/server/stats.js';
-import { sweepUploads } from '#lib/server/uploads.js';
 
 const PUBLIC = ['/login', '/setup'];
 

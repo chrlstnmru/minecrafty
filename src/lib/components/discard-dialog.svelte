@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { FileDrafts } from '#lib/file-drafts.svelte.js';
+	import type { FileDrafts } from '#lib/files/file-drafts.svelte.js';
 
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 
