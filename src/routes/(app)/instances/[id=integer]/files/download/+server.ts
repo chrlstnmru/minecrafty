@@ -3,7 +3,7 @@ import { error } from '@sveltejs/kit';
 import { describeDownload, describeSelection } from '#lib/files/server/files.js';
 import { record } from '#lib/server/audit.js';
 import { requirePermission } from '#lib/server/auth.js';
-import { zipStream } from '#lib/server/zip-writer.js';
+import { zipStream } from '#lib/server/zip.js';
 
 import type { RequestHandler } from './$types';
 

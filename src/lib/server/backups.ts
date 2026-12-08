@@ -20,9 +20,7 @@ import { backups, instances } from './db/schema';
 import * as jobs from './instance-jobs';
 import { getInstance, serverDir } from './instances';
 import { withWorldSaved } from './live-server';
-import { listZipEntries } from './zip-entries';
-import { extractZip } from './zip-extract';
-import { zipStream } from './zip-writer';
+import { extractZip, listZipEntries, zipStream } from './zip';
 
 export type Backup = typeof backups.$inferSelect;
 export type BackupKind = Backup['kind'];
