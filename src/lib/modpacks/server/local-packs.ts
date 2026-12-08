@@ -12,14 +12,14 @@ import { basename, dirname, join } from 'node:path';
 
 import { CONFIG_SIDES, inSide, isSide } from '#lib/config-sides.js';
 import { assertEditableSize, decodeText } from '#lib/editable.js';
+import { applyChanges, sha1, type Changes } from '#lib/files/server/change-set.js';
+import { isHostCode } from '#lib/files/server/file-policy.js';
 import { isResourcePack, RESOURCE_PACKS } from '#lib/modpacks/pack-files.js';
 import { PACK_LOADERS, type PackLoader } from '#lib/pack-loaders.js';
 import { cleanPath, under } from '#lib/paths.js';
-import { applyChanges, sha1, type Changes } from '#lib/server/change-set.js';
 import { dataDir } from '#lib/server/config.js';
 import { db } from '#lib/server/db/index.js';
 import { localPackFiles, localPacks } from '#lib/server/db/schema.js';
-import { isHostCode } from '#lib/server/host-code.js';
 import { isKnownVersion, latestBuild, loaderBuilds } from '#lib/server/loaders.js';
 import { pickFile, pickVersion } from '#lib/server/mod-resolver.js';
 import {

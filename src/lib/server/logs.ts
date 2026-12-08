@@ -1,8 +1,9 @@
 import { lstatSync, readdirSync, type Stats } from 'node:fs';
 
+import { resolveSafe } from '#lib/files/server/files.js';
+
 import { LOG_NAME } from '../log-files';
 import { sleep } from '../sleep';
-import { resolveSafe } from './files';
 
 export type LogFile = { name: string; size: number; modified: number; compressed: boolean };
 export type LogLine = { n: number; text: string };

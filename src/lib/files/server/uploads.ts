@@ -13,9 +13,9 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
+import { dataDir } from '#lib/server/config.js';
+
 import { CHUNK_BYTES, MAX_FILE_BYTES } from '../upload-limits';
-import { dataDir } from './config';
-import { prepareTarget, uploadTarget } from './files';
 
 // Chunked uploads. A large file arrives as numbered pieces, each written at its own offset in a
 // temporary file that lives outside the instance (so a half-sent file never shows up in the file
@@ -70,12 +70,13 @@ function session(id: string, instanceId: number, userId: number) {
 	return s;
 }
 
-export function beginUpload(opts: {
+export function stageUpload(opts: {
 	instanceId: number;
 	userId: number;
 	dirRel: string;
 	relPath: string;
 	size: number;
+	shown: string;
 }) {
 	pruneUploads();
 	if (!Number.isSafeInteger(opts.size) || opts.size < 0) throw new Error('Invalid file size');
@@ -83,9 +84,6 @@ export function beginUpload(opts: {
 		throw new Error(`Files can be at most ${MAX_FILE_BYTES / 1024 ** 3} GB`);
 	if (sessions.size >= MAX_SESSIONS)
 		throw new Error('Too many uploads in progress, try again soon');
-
-	// the same checks a finished file gets, so a bad path fails before any data is sent
-	const target = uploadTarget(opts.instanceId, opts.dirRel, opts.relPath);
 
 	mkdirSync(tmpDir, { recursive: true });
 	// refuse early if the disk could not hold the file (with room to spare for the server itself)
@@ -108,7 +106,7 @@ export function beginUpload(opts: {
 		tmp,
 		touched: Date.now()
 	});
-	return { uploadId: id, chunkBytes: CHUNK_BYTES, pieces, shown: target.shown };
+	return { uploadId: id, chunkBytes: CHUNK_BYTES, pieces, shown: opts.shown };
 }
 
 /** Writes one piece at its position. Sending the same piece twice is harmless. */
@@ -153,14 +151,16 @@ export function uploadStatus(uploadId: string, instanceId: number, userId: numbe
 	return { have: s.received.flatMap((got, i) => (got ? [i] : [])), pieces: s.pieces };
 }
 
-/** Where an upload in progress is headed, so the rules can be applied again before it is placed. */
-export function pendingTarget(uploadId: string, instanceId: number, userId: number) {
-	const { dirRel, relPath } = session(uploadId, instanceId, userId);
-	return { dirRel, relPath };
-}
-
-/** Moves the finished file into place, after checking that all of it arrived. */
-export function finishUpload(uploadId: string, instanceId: number, userId: number) {
+/** Verifies every piece arrived intact, then lets `place` validate and move the staged file into place. */
+export async function commitUpload(
+	uploadId: string,
+	instanceId: number,
+	userId: number,
+	place: (
+		target: { dirRel: string; relPath: string },
+		moveTo: (absolute: string) => void
+	) => Promise<string>
+) {
 	const s = session(uploadId, instanceId, userId);
 	const missing = s.received.findIndex((got) => !got);
 	if (missing !== -1)
@@ -168,19 +168,18 @@ export function finishUpload(uploadId: string, instanceId: number, userId: numbe
 	if (!existsSync(s.tmp) || statSync(s.tmp).size !== s.size)
 		throw new Error('The file did not arrive intact');
 
-	// checked again now: a link could have appeared in the target folder since the upload began
-	const target = uploadTarget(s.instanceId, s.dirRel, s.relPath);
-	prepareTarget(s.instanceId, target);
-	try {
-		renameSync(s.tmp, target.absolute);
-	} catch (e) {
-		// the temp folder and the instance can sit on different volumes
-		if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
-		copyFileSync(s.tmp, target.absolute);
-		rmSync(s.tmp, { force: true });
-	}
+	const shown = await place({ dirRel: s.dirRel, relPath: s.relPath }, (absolute) => {
+		try {
+			renameSync(s.tmp, absolute);
+		} catch (e) {
+			// the temp folder and the instance can sit on different volumes
+			if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
+			copyFileSync(s.tmp, absolute);
+			rmSync(s.tmp, { force: true });
+		}
+	});
 	sessions.delete(uploadId);
-	return target.shown;
+	return shown;
 }
 
 export function abortUpload(uploadId: string, instanceId: number, userId: number) {

@@ -1,6 +1,7 @@
 import { command, query } from '$app/server';
 import * as v from 'valibot';
 
+import { assertMayWriteCode } from '#lib/files/server/file-policy.js';
 import * as packs from '#lib/modpacks/server/local-packs.js';
 import { PACK_LOADERS } from '#lib/pack-loaders.js';
 import {
@@ -20,7 +21,6 @@ import {
 } from '#lib/schemas/builder.js';
 import { record } from '#lib/server/audit.js';
 import { requirePanel } from '#lib/server/auth.js';
-import { assertMayWriteCode } from '#lib/server/host-code.js';
 import { userFacing } from '#lib/server/http.js';
 import { portConflict } from '#lib/server/instances.js';
 import { getMinecraftVersions } from '#lib/server/loaders.js';

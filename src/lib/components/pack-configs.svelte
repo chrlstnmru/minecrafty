@@ -40,14 +40,22 @@
 		SIDE_HINTS
 	} from '#lib/config-sides.js';
 	import { isEditable } from '#lib/editable.js';
-	import { FileDrafts, type SaveResult } from '#lib/file-drafts.svelte.js';
+	import { FileDrafts, type SaveResult } from '#lib/files/file-drafts.svelte.js';
 	import {
 		buildFileTree,
 		canMoveInto,
 		decodeDrag,
 		TREE_DRAG_TYPE,
 		topLevelPaths
-	} from '#lib/file-tree.js';
+	} from '#lib/files/file-tree.js';
+	import {
+		batches,
+		collectEntries,
+		fromFileList,
+		MAX_ITEMS,
+		type FsEntry,
+		type UploadItem
+	} from '#lib/files/upload-entries.js';
 	import { childFolders, insideAny } from '#lib/folder-picker.js';
 	import { formatBytes } from '#lib/format.js';
 	import { getLocalPack, readPackConfig, savePackChanges } from '#lib/modpacks/builder.remote.js';
@@ -62,14 +70,6 @@
 		type Staged
 	} from '#lib/modpacks/pack-changes.js';
 	import { joinPath, nameOf, parentOf, rebase, under } from '#lib/paths.js';
-	import {
-		batches,
-		collectEntries,
-		fromFileList,
-		MAX_ITEMS,
-		type FsEntry,
-		type UploadItem
-	} from '#lib/upload-entries.js';
 	import { cn } from '#lib/utils.js';
 
 	let {

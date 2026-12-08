@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 
 import type { Actor } from '#lib/roles/server/access.js';
 
-import * as F from '#lib/server/files.js';
+import * as F from '#lib/files/server/files.js';
 
 export const owner: Actor = { id: 1, role: 'owner' };
 

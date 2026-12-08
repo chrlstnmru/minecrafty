@@ -1,10 +1,10 @@
 import { error, json } from '@sveltejs/kit';
 
+import { assertMayWriteCode } from '#lib/files/server/file-policy.js';
+import { BATCH_FILES } from '#lib/files/upload-limits.js';
 import { getPack, saveOverrides } from '#lib/modpacks/server/local-packs.js';
 import { record } from '#lib/server/audit.js';
 import { requirePanel } from '#lib/server/auth.js';
-import { assertMayWriteCode } from '#lib/server/host-code.js';
-import { BATCH_FILES } from '#lib/upload-limits.js';
 
 import type { RequestHandler } from './$types';
 

@@ -11,11 +11,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { serverDir } from '#lib/server/instances.js';
 import { addFile, moveEntry, owner, removeEntry, saveFile } from '#test/file-changes.js';
 import { makeInstance } from '#test/instance.js';
 
 import * as F from './files';
-import { serverDir } from './instances';
 
 // Every path the file manager accepts comes from the browser, so these tests are mostly about what
 // must be refused: leaving the instance folder by `..`, absolute paths, or a symlink.

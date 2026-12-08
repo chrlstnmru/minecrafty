@@ -7,8 +7,8 @@
 
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-	import { DragMove } from '#lib/drag-move.svelte.js';
-	import { nodeState, toggleNode, type FolderNode, type TreeNode } from '#lib/file-tree.js';
+	import { DragMove } from '#lib/files/drag-move.svelte.js';
+	import { nodeState, toggleNode, type FolderNode, type TreeNode } from '#lib/files/file-tree.js';
 	import { parentOf } from '#lib/paths.js';
 
 	type Status = { tone: 'info' | 'warning' | 'danger'; label: string };
