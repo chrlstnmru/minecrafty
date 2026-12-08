@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
 
-import { exportOverridesZip } from '#lib/modpacks/server/local-packs.js';
+import { exportOverridesZip } from '#lib/modpacks/server/pack-configs.js';
 import { requirePanel } from '#lib/server/auth.js';
 import { zipStream } from '#lib/server/zip-writer.js';
 

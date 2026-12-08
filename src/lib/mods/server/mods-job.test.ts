@@ -3,11 +3,11 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
+import { run } from '#lib/server/instance-jobs.js';
+import { serverDir } from '#lib/server/instances.js';
 import { makeInstance } from '#test/instance.js';
 import { holdJob } from '#test/jobs.js';
 
-import { run } from './instance-jobs';
-import { serverDir } from './instances';
 import { install, listInstalled } from './mods';
 
 // Modrinth and the download are replaced: what matters is what holds the instance during the wait.
@@ -16,7 +16,7 @@ const fake = vi.hoisted(() => ({
 	downloads: 0
 }));
 
-vi.mock('./download', () => ({
+vi.mock('#lib/server/download.js', () => ({
 	downloadFile: async (dest: string) => {
 		fake.downloads++;
 		await fake.gate;
@@ -24,17 +24,32 @@ vi.mock('./download', () => ({
 	}
 }));
 
-vi.mock('./modrinth', async (original) => ({
-	...(await original<typeof import('./modrinth')>()),
-	getProjects: async () => [{ id: 'P', title: 'Sodium' }]
-}));
-
-vi.mock('./mod-resolver', () => ({
-	pickFile: () => ({ filename: 'sodium.jar', url: 'https://x', hashes: { sha512: 'h' } }),
-	resolveMods: async () => ({
-		planned: new Map([['P', { version: { id: 'v', version_number: '1' }, dependencyOf: null }]]),
-		skipped: []
-	})
+vi.mock('#lib/server/modrinth.js', async (original) => ({
+	...(await original<typeof import('#lib/server/modrinth.js')>()),
+	getProjects: async () => [
+		{ id: 'P', title: 'Sodium', icon_url: null, client_side: 'required', server_side: 'required' }
+	],
+	listVersions: async () => [
+		{
+			id: 'v',
+			project_id: 'P',
+			version_number: '1',
+			date_published: '2026-01-01T00:00:00Z',
+			game_versions: ['1.21.4'],
+			loaders: ['fabric'],
+			version_type: 'release',
+			files: [
+				{
+					filename: 'sodium.jar',
+					url: 'https://x',
+					size: 1,
+					primary: true,
+					hashes: { sha1: 'a', sha512: 'h' }
+				}
+			],
+			dependencies: []
+		}
+	]
 }));
 
 const fabric = () => makeInstance({ loader: 'fabric' });

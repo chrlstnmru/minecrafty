@@ -2,11 +2,14 @@ import { and, eq } from 'drizzle-orm';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { modSupport } from '#lib/mod-support.js';
+import { modSupport } from '#lib/mods/mod-support.js';
+import { db } from '#lib/server/db/index.js';
+import { installedMods } from '#lib/server/db/schema.js';
+import { downloadFile } from '#lib/server/download.js';
+import { assertWritable, run, type Report } from '#lib/server/instance-jobs.js';
+import { getInstance, serverDir, type Instance } from '#lib/server/instances.js';
+import * as modrinth from '#lib/server/modrinth.js';
 
-import { db } from './db';
-import { installedMods } from './db/schema';
-import { downloadFile } from './download';
 import {
 	disabledPath,
 	enabledPath,
@@ -18,19 +21,17 @@ import {
 	setSides,
 	type InstalledMod
 } from './installed-mods';
-import { assertWritable, run, type Report } from './instance-jobs';
-import { getInstance, serverDir, type Instance } from './instances';
-import { pickFile } from './mod-resolver';
-import { projectSides } from './mod-sides';
 import {
 	compatibleVersions,
-	findVersion,
+	latestVersions,
 	modTarget,
+	pickFile,
 	planMods,
-	searchMods,
+	projectSides,
+	resolveVersion,
+	searchTarget,
 	versionChoice
 } from './mod-target';
-import * as modrinth from './modrinth';
 
 export { modSupport };
 
@@ -54,7 +55,7 @@ export function listInstalled(instanceId: number) {
 
 export async function search(instanceId: number, query: string, limit: number) {
 	const inst = instanceRow(instanceId);
-	return searchMods(modTarget(inst), query, limit);
+	return searchTarget(modTarget(inst), query, limit);
 }
 
 /** Which versions to install: the requested project plus every required dependency not installed yet. */
@@ -63,7 +64,7 @@ function plan(inst: Instance, projectId: string, rootVersion?: modrinth.Modrinth
 		modTarget(inst),
 		new Set(listInstalled(inst.id).map((m) => m.projectId)),
 		projectId,
-		rootVersion
+		{ root: rootVersion }
 	);
 }
 
@@ -146,7 +147,9 @@ export async function install(instanceId: number, projectId: string, versionId?:
 		if (listInstalled(instanceId).some((m) => m.projectId === projectId))
 			throw new Error('Already installed');
 		progress('Finding the mod and what it needs');
-		const chosen = versionId ? await findVersion(modTarget(inst), projectId, versionId) : undefined;
+		const chosen = versionId
+			? await resolveVersion(modTarget(inst), projectId, versionId)
+			: undefined;
 		return apply(inst, await plan(inst, projectId, chosen), progress);
 	});
 }
@@ -161,10 +164,9 @@ export type ModUpdate = {
 export async function checkUpdates(instanceId: number): Promise<ModUpdate[]> {
 	const inst = instanceRow(instanceId);
 	const rows = listInstalled(instanceId).filter((m) => m.source === 'modrinth' && m.hash);
-	const latest = await modrinth.latestVersions(
-		rows.map((r) => r.hash!),
-		modSupport(inst.loader).loaders,
-		inst.mcVersion
+	const latest = await latestVersions(
+		modTarget(inst),
+		rows.map((r) => r.hash!)
 	);
 	return rows.flatMap((row) => {
 		const v = latest[row.hash!];
@@ -181,11 +183,10 @@ export async function update(instanceId: number, modId: number, versionId?: stri
 		const row = listInstalled(instanceId).find((m) => m.id === modId);
 		if (!row?.hash) throw new Error('Not installed');
 		progress(`Finding the new version of ${row.title}`);
+		const mod = modTarget(inst);
 		const target = versionId
-			? await findVersion(modTarget(inst), row.projectId, versionId)
-			: (
-					await modrinth.latestVersions([row.hash], modSupport(inst.loader).loaders, inst.mcVersion)
-				)[row.hash];
+			? await resolveVersion(mod, row.projectId, versionId)
+			: (await latestVersions(mod, [row.hash]))[row.hash];
 		if (!target || target.id === row.versionId)
 			throw new Error(versionId ? 'Already on that version' : 'Already up to date');
 		const result = await apply(inst, await plan(inst, row.projectId, target), progress, row);

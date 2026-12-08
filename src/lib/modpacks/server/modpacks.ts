@@ -5,14 +5,14 @@ import { dirname, join } from 'node:path';
 import type { Loader } from '#lib/server/loaders.js';
 
 import { sha1 } from '#lib/files/server/change-set.js';
+import { addNewMods, modRow } from '#lib/mods/server/installed-mods.js';
+import { versionChoice } from '#lib/mods/server/mod-target.js';
 import { dataDir } from '#lib/server/config.js';
 import { db } from '#lib/server/db/index.js';
 import { instances } from '#lib/server/db/schema.js';
 import { downloadFile } from '#lib/server/download.js';
-import { addNewMods, modRow } from '#lib/server/installed-mods.js';
 import * as jobs from '#lib/server/instance-jobs.js';
 import { installBase, insertInstance, serverDir, type NewInstance } from '#lib/server/instances.js';
-import { versionChoice } from '#lib/server/mod-target.js';
 import * as modrinth from '#lib/server/modrinth.js';
 
 import { writeManifest } from './modpack-manifest';

@@ -1,61 +1,37 @@
 import { and, count, desc, eq } from 'drizzle-orm';
-import {
-	cpSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	readdirSync,
-	rmSync,
-	statSync
-} from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
-import { CONFIG_SIDES, inSide, isSide } from '#lib/config-sides.js';
-import { assertEditableSize, decodeText } from '#lib/editable.js';
-import { applyChanges, sha1, type Changes } from '#lib/files/server/change-set.js';
-import { isHostCode } from '#lib/files/server/file-policy.js';
+import { CONFIG_SIDES } from '#lib/config-sides.js';
 import { isResourcePack, RESOURCE_PACKS } from '#lib/modpacks/pack-files.js';
+import {
+	compatibleVersions,
+	modTarget,
+	pickFile,
+	pickVersion,
+	planMods,
+	resolveVersion,
+	resourcePackTarget,
+	searchTarget,
+	versionChoice,
+	type ModTarget
+} from '#lib/mods/server/mod-target.js';
 import { PACK_LOADERS, type PackLoader } from '#lib/pack-loaders.js';
-import { cleanPath, under } from '#lib/paths.js';
 import { dataDir } from '#lib/server/config.js';
 import { db } from '#lib/server/db/index.js';
 import { localPackFiles, localPacks } from '#lib/server/db/schema.js';
 import { isKnownVersion, latestBuild, loaderBuilds } from '#lib/server/loaders.js';
-import { pickFile, pickVersion } from '#lib/server/mod-resolver.js';
-import {
-	compatibleVersions,
-	findVersion,
-	modTarget,
-	planMods,
-	searchMods as searchTarget,
-	versionChoice,
-	type ModTarget
-} from '#lib/server/mod-target.js';
 import * as modrinth from '#lib/server/modrinth.js';
-import { useAsServerPack } from '#lib/server/packs.js';
-import { zipChunks, type ZipEntry } from '#lib/server/zip-writer.js';
 
-import { startImportLoaded, summarize, type LoadedPack } from './modpacks';
-import { readMrpack, safeJoin, writeIndex, type IndexFile } from './mrpack';
+// Modpacks made in the builder: catalog CRUD, revisions, icon storage, pinned mods / resource
+// packs / server pack, and Minecraft version migration. Config folder I/O lives in
+// pack-configs.ts and .mrpack import/export + instance install live in pack-transfer.ts.
 
-// Modpacks made in the builder. A pack is rows in the database (its settings and the files it
-// downloads, each pinned to one version and its hashes) plus a folder of config files on disk.
-// It leaves the panel as a Modrinth .mrpack, and installs on a server through that same format.
-
-export { isResourcePack, type PackLoader };
-
-export type LocalPack = typeof localPacks.$inferSelect;
+type LocalPack = typeof localPacks.$inferSelect;
 
 export const packDir = (id: number) => join(dataDir, 'packs', String(id));
-export const overridesDir = (id: number) => join(packDir(id), 'overrides');
 
-/** The absolute path of a config file or folder, by its path with its folder (`overrides/config/a.toml`). */
-function configPath(packId: number, rel: string) {
-	if (!inSide(rel)) throw new Error(`${rel || 'That'} is not inside ${CONFIG_SIDES.join(', ')}`);
-	return safeJoin(packDir(packId), rel);
-}
-
-const MAX_NAME = 60;
+export const MAX_NAME = 60;
 const MAX_ICON_BYTES = 2 * 1024 * 1024;
 
 const ICON_TYPES = {
@@ -67,14 +43,14 @@ type IconExt = keyof typeof ICON_TYPES;
 
 const getRow = (id: number) => db.select().from(localPacks).where(eq(localPacks.id, id)).get();
 
-function requirePack(id: number) {
+export function requirePack(id: number) {
 	const pack = getRow(id);
 	if (!pack) throw new Error('Pack not found');
 	return pack;
 }
 
 /** Every change is a new revision, so an instance can say which one it was made from. */
-function bump(id: number) {
+export function bump(id: number) {
 	const pack = requirePack(id);
 	db.update(localPacks)
 		.set({ revision: pack.revision + 1, updatedAt: new Date() })
@@ -108,7 +84,7 @@ export function iconFile(packId: number) {
 }
 
 /** Where the browser loads the icon from; it changes when the icon does, so a new one shows at once. */
-function iconUrlOf(packId: number) {
+export function iconUrlOf(packId: number) {
 	const icon = iconFile(packId);
 	return icon ? `/modpacks/${packId}/icon?v=${Math.round(icon.mtime)}` : null;
 }
@@ -162,29 +138,12 @@ export function listFiles(packId: number) {
 		.all();
 }
 
-export type OverrideFile = { path: string; size: number };
-
-/** The pack's config files, by path with their folder (`server-overrides/config/a.toml`). */
-export function listOverrides(packId: number): OverrideFile[] {
-	const found: OverrideFile[] = [];
-	const walk = (dir: string, prefix: string) => {
-		if (!existsSync(dir)) return;
-		for (const entry of readdirSync(dir, { withFileTypes: true })) {
-			const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-			if (entry.isDirectory()) walk(join(dir, entry.name), rel);
-			else found.push({ path: rel, size: statSync(join(dir, entry.name)).size });
-		}
-	};
-	for (const side of CONFIG_SIDES) walk(join(packDir(packId), side), side);
-	return found.sort((a, b) => a.path.localeCompare(b.path));
-}
-
 export function getPack(id: number) {
 	const pack = requirePack(id);
-	return { ...pack, files: listFiles(id), overrides: listOverrides(id), iconUrl: iconUrlOf(id) };
+	return { ...pack, files: listFiles(id), iconUrl: iconUrlOf(id) };
 }
 
-const cleanName = (name: string) => {
+export const cleanName = (name: string) => {
 	const trimmed = name.trim();
 	if (!trimmed) throw new Error('Give the pack a name');
 	if (trimmed.length > MAX_NAME) throw new Error(`The name can be at most ${MAX_NAME} characters`);
@@ -271,12 +230,12 @@ export async function searchMods(packId: number, query: string, limit: number) {
 	return searchTarget(modTarget(requirePack(packId)), query, limit);
 }
 
-const sideOf = (value: string | null | undefined) =>
+export const sideOf = (value: string | null | undefined) =>
 	value === 'required' || value === 'optional' || value === 'unsupported' ? value : null;
 
 /** What to match for a file: resource packs have no loader of their own. */
 const targetFor = (pack: LocalPack, file: { path: string }): ModTarget =>
-	isResourcePack(file) ? { ...modTarget(pack), loaders: [] } : modTarget(pack);
+	isResourcePack(file) ? resourcePackTarget(pack) : modTarget(pack);
 
 const rowFor = (
 	packId: number,
@@ -312,7 +271,7 @@ function plan(pack: LocalPack, projectId: string, root?: modrinth.ModrinthVersio
 		modTarget(pack),
 		new Set(listFiles(pack.id).flatMap((f) => (f.projectId ? [f.projectId] : []))),
 		projectId,
-		root
+		{ root }
 	);
 }
 
@@ -321,7 +280,9 @@ export async function addMod(packId: number, projectId: string, versionId?: stri
 	const pack = requirePack(packId);
 	if (listFiles(packId).some((f) => f.projectId === projectId))
 		throw new Error('Already in the pack');
-	const chosen = versionId ? await findVersion(modTarget(pack), projectId, versionId) : undefined;
+	const chosen = versionId
+		? await resolveVersion(modTarget(pack), projectId, versionId)
+		: undefined;
 	const { planned, skipped } = await plan(pack, projectId, chosen);
 	const projects = new Map(
 		(await modrinth.getProjects([...planned.keys(), ...skipped])).map((p) => [p.id, p])
@@ -353,33 +314,7 @@ export function removeFile(packId: number, fileId: number) {
 
 /** Searches Modrinth for resource packs for this pack's Minecraft version. */
 export async function searchResourcePacks(packId: number, query: string, limit: number) {
-	const pack = requirePack(packId);
-	const res = await modrinth.searchProjects({
-		query,
-		type: 'resourcepack',
-		loaders: [],
-		mc: pack.mcVersion,
-		limit
-	});
-	return { hits: res.hits, total: res.total_hits };
-}
-
-/** A resource pack's versions for this pack's Minecraft version, newest first. */
-async function resourcePackVersions(pack: LocalPack, projectId: string) {
-	return modrinth.listVersions(projectId, [], pack.mcVersion);
-}
-
-/** The chosen version of a resource pack, else its newest release, else its newest. */
-async function chooseResourcePack(pack: LocalPack, projectId: string, versionId?: string) {
-	const versions = await resourcePackVersions(pack, projectId);
-	const version = versionId ? versions.find((v) => v.id === versionId) : pickVersion(versions);
-	if (!version)
-		throw new Error(
-			versionId
-				? `That version is not for Minecraft ${pack.mcVersion}`
-				: `No version for Minecraft ${pack.mcVersion} was found`
-		);
-	return version;
+	return searchTarget(resourcePackTarget(requirePack(packId)), query, limit);
 }
 
 /** Adds a client resource pack to the .mrpack's resourcepacks/, pinned to a version. */
@@ -387,7 +322,7 @@ export async function addResourcePack(packId: number, projectId: string, version
 	const pack = requirePack(packId);
 	if (listFiles(packId).some((f) => f.projectId === projectId))
 		throw new Error('Already in the pack');
-	const version = await chooseResourcePack(pack, projectId, versionId);
+	const version = await resolveVersion(resourcePackTarget(pack), projectId, versionId);
 	const [project] = await modrinth.getProjects([projectId]);
 	const row = rowFor(packId, version, project, null, RESOURCE_PACKS);
 	db.insert(localPackFiles).values(row).run();
@@ -397,13 +332,15 @@ export async function addResourcePack(packId: number, projectId: string, version
 
 /** A resource pack's versions that fit this pack, newest first; for the versions sheet. */
 export async function listResourcePackVersions(packId: number, projectId: string) {
-	return (await resourcePackVersions(requirePack(packId), projectId)).map(versionChoice);
+	return (await compatibleVersions(resourcePackTarget(requirePack(packId)), projectId)).map(
+		versionChoice
+	);
 }
 
 /** Sets the server resource pack that servers made from this pack start with. */
 export async function setServerPack(packId: number, projectId: string, versionId?: string) {
 	const pack = requirePack(packId);
-	const version = await chooseResourcePack(pack, projectId, versionId);
+	const version = await resolveVersion(resourcePackTarget(pack), projectId, versionId);
 	const [project] = await modrinth.getProjects([projectId]);
 	db.update(localPacks)
 		.set({
@@ -444,7 +381,7 @@ export async function setModVersion(packId: number, fileId: number, versionId: s
 	const row = listFiles(packId).find((f) => f.id === fileId);
 	if (!row?.projectId)
 		throw new Error('That file is not from Modrinth, so it has no other versions');
-	const version = await findVersion(targetFor(pack, row), row.projectId, versionId);
+	const version = await resolveVersion(targetFor(pack, row), row.projectId, versionId);
 	const project = (await modrinth.getProjects([row.projectId]))[0];
 	const { packId: _p, ...next } = rowFor(
 		packId,
@@ -457,7 +394,7 @@ export async function setModVersion(packId: number, fileId: number, versionId: s
 	bump(packId);
 }
 
-export type VersionChange = {
+type VersionChange = {
 	mcVersion: string;
 	/** mods with a version for the new Minecraft version */
 	compatible: { id: number; title: string; from: string; to: string }[];
@@ -482,9 +419,10 @@ async function planVersionChange(pack: LocalPack, mcVersion: string) {
 			preview.unchecked++;
 			continue;
 		}
-		const found = pickVersion(
-			await compatibleVersions({ ...targetFor(pack, file), mcVersion }, file.projectId)
-		);
+		const nextTarget = isResourcePack(file)
+			? resourcePackTarget({ mcVersion })
+			: modTarget({ loader: pack.loader, mcVersion });
+		const found = pickVersion(await compatibleVersions(nextTarget, file.projectId));
 		if (found) {
 			chosen.set(file.id, found);
 			preview.compatible.push({
@@ -524,7 +462,9 @@ export async function applyVersionChange(
 	const loaderVersion = (await latestBuild(pack.loader, mcVersion)) ?? null;
 	// the server pack follows the Minecraft version too, and is dropped when it has none for it
 	const serverPackVersion = pack.serverPackProjectId
-		? pickVersion(await modrinth.listVersions(pack.serverPackProjectId, [], mcVersion))
+		? pickVersion(
+				await compatibleVersions(resourcePackTarget({ mcVersion }), pack.serverPackProjectId)
+			)
 		: undefined;
 	const serverPack = !pack.serverPackProjectId
 		? {}
@@ -584,325 +524,4 @@ export async function setLoaderVersion(packId: number, loaderVersion: string) {
 	if (loaderVersion === pack.loaderVersion) return;
 	db.update(localPacks).set({ loaderVersion }).where(eq(localPacks.id, packId)).run();
 	bump(packId);
-}
-
-/**
- * Stores config files, by path with their folder, as one new revision. Every path is checked before
- * the first is written, so a path outside the three folders refuses the lot.
- */
-export async function saveOverrides(packId: number, files: { rel: string; bytes: Uint8Array }[]) {
-	requirePack(packId);
-	const dests = files.map(({ rel }) => configPath(packId, rel));
-	for (const [index, { bytes }] of files.entries()) {
-		mkdirSync(dirname(dests[index]), { recursive: true });
-		await Bun.write(dests[index], bytes);
-	}
-	if (files.length) bump(packId);
-}
-
-export const saveOverride = (packId: number, rel: string, bytes: Uint8Array) =>
-	saveOverrides(packId, [{ rel, bytes }]);
-
-function overrideFile(packId: number, rel: string) {
-	requirePack(packId);
-	const dest = configPath(packId, rel);
-	const stat = existsSync(dest) ? statSync(dest) : undefined;
-	if (stat && !stat.isFile()) throw new Error('Not a file');
-	return { dest, stat };
-}
-
-/** A config file as text. `hash` is what `writeOverrideText` takes back, to spot a change made meanwhile. */
-export function readOverrideText(packId: number, rel: string) {
-	const { dest, stat } = overrideFile(packId, rel);
-	if (!stat) throw new Error('Config file not found');
-	assertEditableSize(stat.size);
-	const bytes = readFileSync(dest);
-	return { content: decodeText(bytes), size: stat.size, hash: sha1(bytes) };
-}
-
-/** Slashes tidied, repeats dropped, and an item inside another chosen folder left to that folder. */
-function topLevel(paths: string[]) {
-	const clean = [...new Set(paths.map(cleanPath).filter(Boolean))];
-	return clean.filter((p) => !clean.some((q) => q !== p && under(p, q)));
-}
-
-export type OverrideChanges = Changes;
-
-/** Refuses a change outside the three config folders, or to one of them itself. */
-function assertConfigPath(path: string, how: string) {
-	if (isSide(path)) throw new Error(`${path} is always there and cannot be ${how}`);
-	if (!inSide(path)) throw new Error(`Config files go in ${CONFIG_SIDES.join(', ')}`);
-}
-
-/**
- * Applies a set of changes to the config files together, as one revision, all or none (see
- * `applyChanges`; a pack's moves name each file). Paths carry their folder, and nothing may land
- * outside the three folders or move or delete one of them. `check` is asked about every path a
- * file is put at or moved from. Folders left empty are removed, since a pack cannot keep one.
- * Returns how many files changed, and the hash of each written text as it is now.
- */
-export async function applyOverrideChanges(
-	packId: number,
-	changes: OverrideChanges,
-	check?: (path: string) => void
-) {
-	requirePack(packId);
-	const root = packDir(packId);
-	mkdirSync(root, { recursive: true });
-	const result = await applyChanges(
-		{
-			root,
-			mayTake: (path, how) => {
-				assertConfigPath(path, how);
-				// deleting takes nothing in, so only a move away is asked about
-				if (how === 'moved') check?.(path);
-			},
-			mayPlace: (path, files) => {
-				assertConfigPath(path, 'replaced');
-				files.forEach((file) => check?.(file));
-			},
-			mayEdit: (path) => {
-				assertConfigPath(path, 'edited');
-				check?.(path);
-			},
-			pruneEmpty: true
-		},
-		changes
-	);
-	if (result.changed) bump(packId);
-	return result;
-}
-
-/** The entries of a zip of the chosen files and folders, folders kept as they are in the pack. */
-export function exportOverridesZip(packId: number, paths: string[]) {
-	const pack = requirePack(packId);
-	const chosen = topLevel(paths);
-	if (!chosen.length) throw new Error('Choose a file or folder');
-	const all = listOverrides(packId);
-	const modified = new Date();
-	const entries: ZipEntry[] = [];
-	for (const rel of chosen) {
-		if (!isSide(rel)) configPath(packId, rel);
-		const found = all.filter((f) => under(f.path, rel));
-		if (!found.length) throw new Error(`There is nothing to download in ${rel}`);
-		for (const file of found)
-			entries.push({
-				kind: 'file',
-				name: file.path,
-				path: join(packDir(packId), file.path),
-				modified
-			});
-	}
-	const safe = pack.name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'modpack';
-	return { filename: `${safe}-configs.zip`, entries };
-}
-
-const MAX_ENV = { required: 'required', optional: 'optional', unsupported: 'unsupported' } as const;
-
-/** The pack as a Modrinth modpack index. */
-export function buildIndex(packId: number) {
-	const pack = requirePack(packId);
-	const files = listFiles(packId).map((f): IndexFile => ({
-		path: f.path,
-		hashes: { ...(f.sha1 ? { sha1: f.sha1 } : {}), ...(f.sha512 ? { sha512: f.sha512 } : {}) },
-		env: {
-			...(f.clientSide ? { client: MAX_ENV[f.clientSide as keyof typeof MAX_ENV] } : {}),
-			...(f.serverSide ? { server: MAX_ENV[f.serverSide as keyof typeof MAX_ENV] } : {})
-		},
-		downloads: JSON.parse(f.downloads) as string[],
-		...(f.size ? { fileSize: f.size } : {})
-	}));
-	return writeIndex(
-		{
-			name: pack.name,
-			summary: pack.description,
-			versionNumber: String(pack.revision),
-			mcVersion: pack.mcVersion,
-			loader: pack.loader,
-			loaderVersion: pack.loaderVersion
-		},
-		files
-	);
-}
-
-/** The entries of the pack's .mrpack: the index, then every config file in its folder. */
-export async function exportEntries(
-	packId: number
-): Promise<{ filename: string; entries: ZipEntry[] }> {
-	const pack = requirePack(packId);
-	mkdirSync(packDir(packId), { recursive: true });
-	const indexPath = join(packDir(packId), 'modrinth.index.json');
-	await Bun.write(indexPath, JSON.stringify(buildIndex(packId), null, '\t'));
-	const modified = new Date();
-	const entries: ZipEntry[] = [
-		{ kind: 'file', name: 'modrinth.index.json', path: indexPath, modified }
-	];
-	for (const file of listOverrides(packId))
-		entries.push({
-			kind: 'file',
-			name: file.path,
-			path: join(packDir(packId), file.path),
-			modified
-		});
-	const safe = pack.name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'modpack';
-	return { filename: `${safe}-${pack.revision}.mrpack`, entries };
-}
-
-/** The whole .mrpack in memory, for installing it on a server. */
-export async function exportBytes(packId: number) {
-	const { entries, filename } = await exportEntries(packId);
-	const parts: Uint8Array[] = [];
-	for await (const chunk of zipChunks(entries)) parts.push(chunk);
-	return { filename, bytes: Buffer.concat(parts) };
-}
-
-/**
- * Makes a pack from a Modrinth .mrpack. Files Modrinth knows by hash get their project and
- * version back (so they can be re-pinned); any other file is kept as it is. Config files are kept
- * in the folder they came in: overrides/, server-overrides/ or client-overrides/. With `vettedOnly` (an
- * import by anyone but the owner), a pack with a file Modrinth does not know, or with code in its
- * config files, is refused: either could run anything on the host once installed.
- */
-export async function importMrpack(
-	bytes: Uint8Array,
-	nameOverride?: string,
-	{ vettedOnly = false } = {}
-) {
-	const mrpack = readMrpack(bytes);
-	if (mrpack.loader === 'vanilla')
-		throw new Error(
-			'This pack has no mod loader; the builder makes fabric, quilt, forge or neoforge packs'
-		);
-	const loader = mrpack.loader as PackLoader;
-	const configs = mrpack.configs(CONFIG_SIDES);
-
-	const sha512s = mrpack.files.flatMap((f) => (f.hashes.sha512 ? [f.hashes.sha512] : []));
-	const known = await modrinth.versionsByHashes(sha512s);
-	if (vettedOnly) {
-		const unknown = mrpack.files.find((f) => !f.hashes.sha512 || !known[f.hashes.sha512]);
-		if (unknown)
-			throw new Error(
-				`Only the owner may import a pack with files Modrinth does not know, such as ${unknown.path}`
-			);
-		const code = [...configs.keys()].find(isHostCode);
-		if (code)
-			throw new Error(
-				`Only the owner may import a pack with code in its config files, such as ${code}`
-			);
-	}
-	const projects = new Map(
-		(await modrinth.getProjects(Object.values(known).map((v) => v.project_id))).map((p) => [
-			p.id,
-			p
-		])
-	);
-
-	const pack = db
-		.insert(localPacks)
-		.values({
-			name: cleanName((nameOverride ?? mrpack.name).slice(0, MAX_NAME)),
-			description: mrpack.summary.slice(0, 500),
-			loader,
-			loaderVersion: mrpack.loaderVersion,
-			mcVersion: mrpack.mcVersion
-		})
-		.returning()
-		.get();
-
-	try {
-		db.transaction((tx) => {
-			const seen = new Set<string>();
-			for (const f of mrpack.files) {
-				if (seen.has(f.path)) continue;
-				seen.add(f.path);
-				const version = f.hashes.sha512 ? known[f.hashes.sha512] : undefined;
-				const project = version ? projects.get(version.project_id) : undefined;
-				tx.insert(localPackFiles)
-					.values({
-						packId: pack.id,
-						projectId: version?.project_id ?? null,
-						versionId: version?.id ?? null,
-						versionNumber: version?.version_number ?? null,
-						title: project?.title ?? basename(f.path),
-						iconUrl: project?.icon_url ?? null,
-						path: f.path,
-						downloads: JSON.stringify(f.downloads),
-						sha1: f.hashes.sha1 ?? null,
-						sha512: f.hashes.sha512 ?? null,
-						size: f.fileSize ?? null,
-						clientSide: sideOf(f.env?.client) ?? sideOf(project?.client_side),
-						serverSide: sideOf(f.env?.server) ?? sideOf(project?.server_side),
-						dependencyOf: null
-					})
-					.run();
-			}
-		});
-		for (const [rel, entry] of configs) {
-			const data = mrpack.read(entry);
-			const dest = configPath(pack.id, rel);
-			mkdirSync(dirname(dest), { recursive: true });
-			await Bun.write(dest, data);
-		}
-	} catch (e) {
-		deletePack(pack.id);
-		throw e;
-	}
-	return pack;
-}
-
-/** How a server made from a builder pack names its source and revision, in the modpack updater's terms. */
-export const localPackSource = (packId: number) => `local:${packId}`;
-export const localRevisionId = (revision: number) => `rev:${revision}`;
-
-/** The pack at its current revision, read the way a downloaded .mrpack is. */
-export async function loadLocalPack(packId: number): Promise<LoadedPack> {
-	const pack = requirePack(packId);
-	const mrpack = readMrpack((await exportBytes(packId)).bytes);
-	return {
-		mrpack,
-		summary: summarize(mrpack, {
-			projectId: localPackSource(pack.id),
-			versionId: localRevisionId(pack.revision),
-			versionNumber: `revision ${pack.revision}`,
-			name: pack.name,
-			iconUrl: iconUrlOf(pack.id)
-		})
-	};
-}
-
-/**
- * Creates an instance from the pack and installs it in the background, the way a Modrinth
- * modpack is: the loader's server, each file checksum-verified, then the config files. The
- * instance records which pack and revision it was made from.
- */
-export async function startInstall(
-	packId: number,
-	opts: { name: string; port: number; ramMaxMb: number; eulaAccepted: boolean }
-) {
-	const pack = requirePack(packId);
-	if (!listFiles(packId).length)
-		throw new Error('Add at least one mod before making a server from this pack');
-	const loaded = await loadLocalPack(packId);
-	const serverPack = pack.serverPackProjectId
-		? { projectId: pack.serverPackProjectId, versionId: pack.serverPackVersionId ?? undefined }
-		: null;
-	return startImportLoaded(
-		loaded,
-		opts,
-		{
-			packName: pack.name,
-			packIconUrl: iconUrlOf(pack.id),
-			fromPackId: pack.id,
-			fromPackRevision: pack.revision
-		},
-		serverPack
-			? async (instanceId, progress) => {
-					progress('Setting the server resource pack');
-					// the server works without it, so a pack Modrinth no longer serves does not fail the install
-					await useAsServerPack(instanceId, serverPack.projectId, serverPack.versionId).catch(
-						() => undefined
-					);
-				}
-			: undefined
-	);
 }

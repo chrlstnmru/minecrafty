@@ -1,14 +1,22 @@
 import { and, eq } from 'drizzle-orm';
 import { join } from 'node:path';
 
-import { db } from './db';
-import { installedMods } from './db/schema';
+import { db } from '#lib/server/db/index.js';
+import { installedMods } from '#lib/server/db/schema.js';
+import { assertWritable } from '#lib/server/instance-jobs.js';
+import { getInstance, serverDir } from '#lib/server/instances.js';
+import * as modrinth from '#lib/server/modrinth.js';
+import { readProperties, setProperties } from '#lib/server/server-properties.js';
+
 import { removeRow, setServerPackRow } from './installed-mods';
-import { assertWritable } from './instance-jobs';
-import { getInstance, serverDir } from './instances';
-import { versionChoice } from './mod-target';
-import * as modrinth from './modrinth';
-import { readProperties, setProperties } from './server-properties';
+import {
+	compatibleVersions,
+	pickFile,
+	resolveVersion,
+	resourcePackTarget,
+	searchTarget,
+	versionChoice
+} from './mod-target';
 
 // A server has a single resource pack, delivered to players by URL: the pack's Modrinth download
 // address and sha1 go into server.properties, and nothing is stored on this host.
@@ -30,43 +38,13 @@ function currentRow(instanceId: number) {
 }
 
 export async function search(instanceId: number, query: string, limit: number) {
-	const inst = instanceRow(instanceId);
-	const res = await modrinth.searchProjects({
-		query,
-		loaders: [],
-		type: 'resourcepack',
-		mc: inst.mcVersion,
-		limit
-	});
-	return { hits: res.hits, total: res.total_hits };
-}
-
-function compatibleVersions(instanceId: number, projectId: string) {
-	const inst = instanceRow(instanceId);
-	return modrinth.listVersions(projectId, [], inst.mcVersion);
+	return searchTarget(resourcePackTarget(instanceRow(instanceId)), query, limit);
 }
 
 export async function listPackVersions(instanceId: number, projectId: string) {
-	return (await compatibleVersions(instanceId, projectId)).map(versionChoice);
-}
-
-/** The chosen version (among the compatible ones), else the newest release, else the newest. */
-async function pickVersion(instanceId: number, projectId: string, versionId?: string) {
-	const versions = await compatibleVersions(instanceId, projectId);
-	const version = versionId
-		? versions.find((v) => v.id === versionId)
-		: (versions.find((v) => v.version_type === 'release') ?? versions[0]);
-	if (!version) {
-		const inst = instanceRow(instanceId);
-		throw new Error(
-			versionId
-				? 'That version does not run on this server'
-				: `No version for Minecraft ${inst.mcVersion} was found`
-		);
-	}
-	const file = version.files.find((f) => f.primary) ?? version.files[0];
-	if (!file) throw new Error(`Version ${version.version_number} has no files`);
-	return { version, file };
+	return (await compatibleVersions(resourcePackTarget(instanceRow(instanceId)), projectId)).map(
+		versionChoice
+	);
 }
 
 export type ServerPack = {
@@ -107,8 +85,9 @@ export function serverPack(instanceId: number): ServerPack {
  * install does it as a step of its own job.
  */
 export async function useAsServerPack(instanceId: number, projectId: string, versionId?: string) {
-	instanceRow(instanceId);
-	const { version, file } = await pickVersion(instanceId, projectId, versionId);
+	const inst = instanceRow(instanceId);
+	const version = await resolveVersion(resourcePackTarget(inst), projectId, versionId);
+	const file = pickFile(version, null);
 	if (!file.url.startsWith('https://')) throw new Error('The pack has no public download URL');
 
 	setProperties(propsFile(instanceId), {

@@ -2,12 +2,12 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { db } from '#lib/server/db/index.js';
+import { installedMods } from '#lib/server/db/schema.js';
+import { serverDir } from '#lib/server/instances.js';
 import { makeInstance } from '#test/instance.js';
 
-import { db } from './db';
-import { installedMods } from './db/schema';
 import { enabledPath, forgetFiles, modRow, saveMods, setFileEnabled } from './installed-mods';
-import { serverDir } from './instances';
 
 const version = { id: 'v1', version_number: '1.0' };
 const rowFiles = () =>

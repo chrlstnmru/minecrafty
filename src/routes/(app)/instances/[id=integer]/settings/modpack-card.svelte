@@ -20,7 +20,7 @@
 		modpackUpdatePreview,
 		updateModpack
 	} from '#lib/modpacks/modpack-update.remote.js';
-	import { installedMods } from '#lib/mods.remote.js';
+	import { installedMods } from '#lib/mods/mods.remote.js';
 
 	// the route only matches when `[id=integer]` parses, so this is always a number
 	const id = $derived(page.params.id!);

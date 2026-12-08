@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 
-	import type { ModListItem } from '#lib/mod-list.js';
+	import type { ModListItem } from '#lib/mods/mod-list.js';
 
 	import InstalledBrowseTabs from '#lib/components/installed-browse-tabs.svelte';
 	import ModList from '#lib/components/mod-list.svelte';
@@ -12,7 +12,7 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { viewParam } from '#lib/installed-browse.svelte.js';
 	import { getInstance } from '#lib/instances.remote.js';
-	import { modSupport } from '#lib/mod-support.js';
+	import { modSupport } from '#lib/mods/mod-support.js';
 	import {
 		installMod,
 		installedMods,
@@ -24,7 +24,7 @@
 		setLocalModEnabled,
 		setModEnabled,
 		updateMod
-	} from '#lib/mods.remote.js';
+	} from '#lib/mods/mods.remote.js';
 	import { cn } from '#lib/utils.js';
 
 	// the route only matches when `[id=integer]` parses, so this is always a number

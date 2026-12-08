@@ -21,7 +21,7 @@
 		filterMods,
 		reason,
 		type ModListItem
-	} from '#lib/mod-list.js';
+	} from '#lib/mods/mod-list.js';
 	import { UrlParam } from '#lib/url-param.svelte.js';
 
 	let {

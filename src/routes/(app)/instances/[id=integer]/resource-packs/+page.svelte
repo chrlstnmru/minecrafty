@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 
-	import type { ModListItem } from '#lib/mod-list.js';
+	import type { ModListItem } from '#lib/mods/mod-list.js';
 
 	import * as Form from '#lib/components/form/index.js';
 	import InstalledBrowseTabs from '#lib/components/installed-browse-tabs.svelte';
@@ -14,7 +14,12 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { viewParam } from '#lib/installed-browse.svelte.js';
-	import { removePack, serverPack, setPackOptions, useResourcePack } from '#lib/packs.remote.js';
+	import {
+		removePack,
+		serverPack,
+		setPackOptions,
+		useResourcePack
+	} from '#lib/mods/packs.remote.js';
 	import { packOptionsSchema } from '#lib/schemas/packs.js';
 
 	// the route only matches when `[id=integer]` parses, so this is always a number

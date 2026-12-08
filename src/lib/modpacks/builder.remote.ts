@@ -3,6 +3,8 @@ import * as v from 'valibot';
 
 import { assertMayWriteCode } from '#lib/files/server/file-policy.js';
 import * as packs from '#lib/modpacks/server/local-packs.js';
+import * as packConfigs from '#lib/modpacks/server/pack-configs.js';
+import { startInstall } from '#lib/modpacks/server/pack-transfer.js';
 import { PACK_LOADERS } from '#lib/pack-loaders.js';
 import {
 	addPackModSchema,
@@ -34,7 +36,10 @@ export const listLocalPacks = query(async () => {
 
 export const getLocalPack = query(packArgs, async ({ id }) => {
 	requirePanel('modpacks.read');
-	return userFacing(async () => packs.getPack(id));
+	return userFacing(async () => ({
+		...packs.getPack(id),
+		overrides: packConfigs.listOverrides(id)
+	}));
 });
 
 /** Minecraft versions a pack with this loader can use, newest first. */
@@ -232,7 +237,7 @@ export const removePackIcon = command(packArgs, async ({ id }) => {
 
 export const readPackConfig = query(overridePathSchema, async ({ id, path }) => {
 	requirePanel('modpacks.read');
-	return userFacing(async () => packs.readOverrideText(id, path));
+	return userFacing(async () => packConfigs.readOverrideText(id, path));
 });
 
 const listed = (paths: string[]) =>
@@ -247,7 +252,7 @@ const listed = (paths: string[]) =>
 export const savePackChanges = command(savePackChangesSchema, async ({ id, ...changes }) => {
 	const user = requirePanel('modpacks.write');
 	const { changed, hashes } = await userFacing(() =>
-		packs.applyOverrideChanges(id, changes, (path) => assertMayWriteCode(user, path))
+		packConfigs.applyOverrideChanges(id, changes, (path) => assertMayWriteCode(user, path))
 	);
 	if (changed) {
 		const parts = [
@@ -273,7 +278,7 @@ export const installPack = command(installFromPackSchema, async ({ id, ...opts }
 	requirePanel('modpacks.read');
 	return userFacing(async () => {
 		try {
-			const row = await packs.startInstall(id, opts);
+			const row = await startInstall(id, opts);
 			record({
 				action: 'instance.create',
 				summary: `Created the server from the modpack ${packs.getPack(id).name}`,

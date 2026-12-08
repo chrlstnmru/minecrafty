@@ -2,11 +2,11 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { ModrinthProject, ModrinthVersion } from './modrinth';
+import type { ModrinthProject, ModrinthVersion } from '#lib/server/modrinth.js';
 
-import { serverDir } from './config';
-import { db } from './db';
-import { installedMods } from './db/schema';
+import { serverDir } from '#lib/server/config.js';
+import { db } from '#lib/server/db/index.js';
+import { installedMods } from '#lib/server/db/schema.js';
 
 // Every write to the installed_mods table, and the `.disabled` rule: a disabled mod keeps its file,
 // renamed so the loader no longer sees a jar.

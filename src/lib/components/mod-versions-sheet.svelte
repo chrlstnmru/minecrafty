@@ -7,8 +7,8 @@
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { packModVersions, packResourcePackVersions } from '#lib/modpacks/builder.remote.js';
-	import { modVersions } from '#lib/mods.remote.js';
-	import { packVersions } from '#lib/packs.remote.js';
+	import { modVersions } from '#lib/mods/mods.remote.js';
+	import { packVersions } from '#lib/mods/packs.remote.js';
 
 	let {
 		open = $bindable(false),
