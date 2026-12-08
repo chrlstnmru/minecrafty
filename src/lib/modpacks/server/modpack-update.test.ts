@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { db } from '#lib/server/db/index.js';
 import { installedMods, instances } from '#lib/server/db/schema.js';
-import { zipStream, type ZipEntry } from '#lib/server/zip-writer.js';
+import { zipStream, type ZipSource } from '#lib/server/zip.js';
 import { runner } from '#test/fake-runner.js';
 import { makeInstance } from '#test/instance.js';
 
@@ -167,7 +167,7 @@ async function makePack(spec: PackSpec): Promise<LoadedPack> {
 
 	const work = mkdtempSync(join(tmpdir(), 'pack-'));
 	writeFileSync(join(work, 'index.json'), JSON.stringify(index));
-	const entries: ZipEntry[] = [
+	const entries: ZipSource[] = [
 		{
 			kind: 'file',
 			name: 'modrinth.index.json',

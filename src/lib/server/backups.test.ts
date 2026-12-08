@@ -108,7 +108,7 @@ describe('createBackup', () => {
 		expect(B.listBackups(id).map((b) => b.id)).toEqual([row.id]);
 
 		const out = join(serverDir(id), '..', 'check');
-		const { extractZip } = await import('./zip-extract');
+		const { extractZip } = await import('./zip');
 		await extractZip(B.backupPath(id, row.file), out);
 		expect(filesIn(out).sort()).toEqual(['mods/a.jar', 'server.properties', 'world/level.dat']);
 		rmSync(out, { recursive: true });

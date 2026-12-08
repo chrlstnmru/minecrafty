@@ -9,7 +9,7 @@ import { useAsServerPack } from '#lib/mods/server/packs.js';
 import { db } from '#lib/server/db/index.js';
 import { localPackFiles, localPacks } from '#lib/server/db/schema.js';
 import * as modrinth from '#lib/server/modrinth.js';
-import { zipChunks, type ZipEntry } from '#lib/server/zip-writer.js';
+import { zipChunks, type ZipSource } from '#lib/server/zip.js';
 
 import {
 	cleanName,
@@ -58,13 +58,13 @@ export function buildIndex(packId: number) {
 /** The entries of the pack's .mrpack: the index, then every config file in its folder. */
 export async function exportEntries(
 	packId: number
-): Promise<{ filename: string; entries: ZipEntry[] }> {
+): Promise<{ filename: string; entries: ZipSource[] }> {
 	const pack = requirePack(packId);
 	mkdirSync(packDir(packId), { recursive: true });
 	const indexPath = join(packDir(packId), 'modrinth.index.json');
 	await Bun.write(indexPath, JSON.stringify(buildIndex(packId), null, '\t'));
 	const modified = new Date();
-	const entries: ZipEntry[] = [
+	const entries: ZipSource[] = [
 		{ kind: 'file', name: 'modrinth.index.json', path: indexPath, modified }
 	];
 	for (const file of listOverrides(packId))

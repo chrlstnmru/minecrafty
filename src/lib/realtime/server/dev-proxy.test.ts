@@ -33,6 +33,8 @@ const upstream = () => {
 			`HTTP/1.1 101 Switching Protocols\r\nUpgrade: test\r\nConnection: Upgrade\r\nX-Path: ${req.url}\r\n\r\n`
 		);
 		socket.on('data', (data) => socket.write(data.toString().toUpperCase()));
+		socket.on('end', () => socket.destroy());
+		socket.on('error', () => socket.destroy());
 	});
 	return server;
 };

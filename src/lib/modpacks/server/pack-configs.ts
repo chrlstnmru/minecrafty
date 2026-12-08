@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type { ZipEntry } from '#lib/server/zip-writer.js';
+import type { ZipSource } from '#lib/server/zip.js';
 
 import { CONFIG_SIDES, inSide, isSide } from '#lib/config-sides.js';
 import { assertEditableSize, decodeText } from '#lib/editable.js';
@@ -125,7 +125,7 @@ export function exportOverridesZip(packId: number, paths: string[]) {
 	if (!chosen.length) throw new Error('Choose a file or folder');
 	const all = listOverrides(packId);
 	const modified = new Date();
-	const entries: ZipEntry[] = [];
+	const entries: ZipSource[] = [];
 	for (const rel of chosen) {
 		if (!isSide(rel)) configPath(packId, rel);
 		const found = all.filter((f) => under(f.path, rel));

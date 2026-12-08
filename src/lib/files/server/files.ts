@@ -11,7 +11,6 @@ import {
 import { basename, dirname, join, relative } from 'node:path';
 
 import type { Actor } from '#lib/roles/server/access.js';
-import type { ZipEntry } from '#lib/server/zip-writer.js';
 
 import { assertEditableSize, decodeText, isEditable, MAX_EDIT_BYTES } from '#lib/editable.js';
 import { cleanPath, joinPath } from '#lib/paths.js';
@@ -19,7 +18,7 @@ import { assertWritable, run } from '#lib/server/instance-jobs.js';
 import { getInstance, serverDir } from '#lib/server/instances.js';
 import { isRunning } from '#lib/server/live-server.js';
 import { readProperties } from '#lib/server/server-properties.js';
-import { listZipEntries } from '#lib/server/zip-entries.js';
+import { listZipEntries, type ZipSource } from '#lib/server/zip.js';
 
 import { topLevelPaths } from '../file-tree';
 import { SMALL_FILE_BYTES } from '../upload-limits';
@@ -213,7 +212,7 @@ const exists = (absolute: string) => {
 /** The entries of a zip of the chosen files and folders, named by their path in the server folder. */
 export function describeSelection(instanceId: number, paths: string[]) {
 	const chosen = chosenPaths(paths);
-	const entries: ZipEntry[] = [];
+	const entries: ZipSource[] = [];
 	for (const rel of chosen) {
 		const { absolute, rel: normalized } = resolveSafe(instanceId, rel);
 		if (!exists(absolute)) throw new Error(`${rel} not found`);
