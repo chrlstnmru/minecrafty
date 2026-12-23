@@ -202,6 +202,8 @@
 				{:else if change.error}
 					<p class="text-sm text-destructive" role="alert">Could not check that version.</p>
 				{:else if change.current}
+					{@const dropServerPack = change.current.serverPack?.status === 'incompatible'}
+					{@const hasIncompatible = change.current.incompatible.length > 0 || dropServerPack}
 					<div class="grid gap-2 text-sm">
 						<p>
 							{change.current.compatible.length} of {pack.files.length} mods have a version for
@@ -212,7 +214,7 @@
 								{change.current.unchecked} files are not from Modrinth and are left as they are.
 							</p>
 						{/if}
-						{#if change.current.incompatible.length}
+						{#if hasIncompatible}
 							<div class="grid gap-1 rounded-lg border border-warning/40 p-3">
 								<p class="font-medium">No version for {nextMc}:</p>
 								<ul class="list-inside list-disc text-muted-foreground">
@@ -221,12 +223,15 @@
 											{mod.title}
 										</li>
 									{/each}
+									{#if dropServerPack && change.current.serverPack}
+										<li>{change.current.serverPack.title} (server pack)</li>
+									{/if}
 								</ul>
 							</div>
 						{/if}
 					</div>
 					<div class="flex flex-wrap gap-2">
-						{#if change.current.incompatible.length}
+						{#if hasIncompatible}
 							<Button variant="destructive" loading={applying} onclick={() => applyChange(true)}>
 								Remove those and change
 							</Button>

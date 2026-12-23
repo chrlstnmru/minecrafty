@@ -402,16 +402,27 @@ type VersionChange = {
 	incompatible: { id: number; title: string }[];
 	/** files that are not from Modrinth, which cannot be checked */
 	unchecked: number;
+	/** the pack's chosen server pack, if any */
+	serverPack:
+		| { status: 'compatible'; title: string; from: string; to: string }
+		| { status: 'incompatible'; title: string }
+		| null;
 };
 
 /**
- * Looks up, once per mod, the version each would move to. `chosen` holds those versions by file
- * id so applying the change does not ask Modrinth again.
+ * Looks up, once per mod (and for the server pack, if set), the version each would move to.
+ * `chosen` holds those versions by file id so applying the change does not ask Modrinth again.
  */
 async function planVersionChange(pack: LocalPack, mcVersion: string) {
 	if (!(await isKnownVersion(pack.loader, mcVersion)))
 		throw new Error(`${pack.loader} has no Minecraft ${mcVersion}`);
-	const preview: VersionChange = { mcVersion, compatible: [], incompatible: [], unchecked: 0 };
+	const preview: VersionChange = {
+		mcVersion,
+		compatible: [],
+		incompatible: [],
+		unchecked: 0,
+		serverPack: null
+	};
 	const files = listFiles(pack.id);
 	const chosen = new Map<number, modrinth.ModrinthVersion>();
 	for (const file of files) {
@@ -433,10 +444,25 @@ async function planVersionChange(pack: LocalPack, mcVersion: string) {
 			});
 		} else preview.incompatible.push({ id: file.id, title: file.title });
 	}
-	return { preview, files, chosen };
+	let serverPackVersion: modrinth.ModrinthVersion | undefined;
+	if (pack.serverPackProjectId) {
+		serverPackVersion = pickVersion(
+			await compatibleVersions(resourcePackTarget({ mcVersion }), pack.serverPackProjectId)
+		);
+		const title = pack.serverPackTitle ?? pack.serverPackProjectId;
+		preview.serverPack = serverPackVersion
+			? {
+					status: 'compatible',
+					title,
+					from: pack.serverPackVersionNumber ?? '',
+					to: serverPackVersion.version_number
+				}
+			: { status: 'incompatible', title };
+	}
+	return { preview, files, chosen, serverPackVersion };
 }
 
-/** What changing the Minecraft version would do to each mod, without changing anything. */
+/** What changing the Minecraft version would do to each mod and the server pack, without changing anything. */
 export async function previewVersionChange(
 	packId: number,
 	mcVersion: string
@@ -445,8 +471,8 @@ export async function previewVersionChange(
 }
 
 /**
- * Moves the pack to another Minecraft version, re-pinning every mod. Mods with no version for it
- * block the change unless `dropIncompatible` says to remove them.
+ * Moves the pack to another Minecraft version, re-pinning every mod and the server pack. Mods or a
+ * server pack with no version for it block the change unless `dropIncompatible` says to remove them.
  */
 export async function applyVersionChange(
 	packId: number,
@@ -454,18 +480,18 @@ export async function applyVersionChange(
 	dropIncompatible = false
 ) {
 	const pack = requirePack(packId);
-	const { preview, files, chosen } = await planVersionChange(pack, mcVersion);
-	if (preview.incompatible.length && !dropIncompatible)
+	const { preview, files, chosen, serverPackVersion } = await planVersionChange(pack, mcVersion);
+	const serverPackBlocked = preview.serverPack?.status === 'incompatible';
+	if ((preview.incompatible.length || serverPackBlocked) && !dropIncompatible) {
+		if (preview.incompatible.length)
+			throw new Error(
+				`${preview.incompatible.length} mods have no version for Minecraft ${mcVersion}; remove them first`
+			);
 		throw new Error(
-			`${preview.incompatible.length} mods have no version for Minecraft ${mcVersion}; remove them first`
+			`The server pack ${preview.serverPack!.title} has no version for Minecraft ${mcVersion}; remove it first`
 		);
+	}
 	const loaderVersion = (await latestBuild(pack.loader, mcVersion)) ?? null;
-	// the server pack follows the Minecraft version too, and is dropped when it has none for it
-	const serverPackVersion = pack.serverPackProjectId
-		? pickVersion(
-				await compatibleVersions(resourcePackTarget({ mcVersion }), pack.serverPackProjectId)
-			)
-		: undefined;
 	const serverPack = !pack.serverPackProjectId
 		? {}
 		: serverPackVersion
