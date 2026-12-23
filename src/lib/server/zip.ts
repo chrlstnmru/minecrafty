@@ -40,8 +40,8 @@ const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
 const DESCRIPTOR = 0x08074b50;
-const MAX_ENTRIES = 50_000;
 const MAX_U16 = 0xffff;
+const MAX_ENTRIES = MAX_U16 - 1; // 0xffff is the Zip64 sentinel in EOCD
 const LIMIT_32 = 0xffffffff;
 
 const encoder = new TextEncoder();
@@ -296,10 +296,10 @@ async function* deflateFile(path: string, result: { crc: number; size: number; p
 
 /**
  * Streams a zip archive chunk by chunk without buffering files in memory. Entries use a data
- * descriptor so files are compressed as they are read. Limited to 65535 entries and 4 GiB.
+ * descriptor so files are compressed as they are read. Limited to 65,534 entries and 4 GiB.
  */
 export async function* zipChunks(entries: ZipSource[]): AsyncGenerator<Uint8Array> {
-	if (entries.length > MAX_U16) throw new Error('Too many files for a zip archive');
+	if (entries.length > MAX_ENTRIES) throw new Error('Too many files for a zip archive');
 
 	const central: Uint8Array[] = [];
 	let offset = 0;
