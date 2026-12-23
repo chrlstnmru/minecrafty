@@ -113,7 +113,7 @@ export function saveServerProperties(instanceId: number, changes: Record<string,
 		if (MANAGED_KEYS.has(key)) throw new Error(`${key} is managed by the panel`);
 		const field = propertyFields.get(key);
 		if (!field && !(key in current)) throw new Error(`${key} is not a known property`);
-		const problem = validateProperty(key, value);
+		const problem = validateProperty(key, value, current[key]);
 		if (problem) throw new Error(`${key}: ${problem}`);
 		if (value !== (current[key] ?? field?.default)) toWrite[key] = value;
 	}
@@ -144,6 +144,7 @@ export function getServerPropertiesText(instanceId: number) {
  */
 export function saveServerPropertiesText(instanceId: number, text: string) {
 	const file = fileFor(instanceId);
+	const current = parseFile(file);
 	const lines = withoutTrailingBlanks(text.split(/\r?\n/));
 	const seen = new Map<string, number>();
 
@@ -157,7 +158,7 @@ export function saveServerPropertiesText(instanceId: number, text: string) {
 			throw new Error(`Line ${n}: ${key} is managed by the panel. Remove the line`);
 		if (seen.has(key)) throw new Error(`Line ${n}: ${key} is already set on line ${seen.get(key)}`);
 		seen.set(key, n);
-		const problem = validateProperty(key, unescapeValue(line.slice(key.length + 1)));
+		const problem = validateProperty(key, unescapeValue(line.slice(key.length + 1)), current[key]);
 		if (problem) throw new Error(`Line ${n} (${key}): ${problem}`);
 	});
 

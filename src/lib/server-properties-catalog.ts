@@ -182,7 +182,7 @@ export const PROPERTY_KEY = /^[A-Za-z0-9._-]{1,100}$/;
 export const MAX_VALUE_CHARS = 1000;
 
 /** An error message for a value that cannot be written for this key, or null when it is fine. */
-export function validateProperty(key: string, value: string): string | null {
+export function validateProperty(key: string, value: string, current?: string): string | null {
 	if (/[\r\n]/.test(value)) return 'Use a single line';
 	if (value.length > MAX_VALUE_CHARS) return `At most ${MAX_VALUE_CHARS} characters`;
 	const field = propertyFields.get(key);
@@ -196,7 +196,10 @@ export function validateProperty(key: string, value: string): string | null {
 			return n < field.min || n > field.max ? `Between ${field.min} and ${field.max}` : null;
 		}
 		case 'select':
-			return field.options.some((o) => o.value === value) ? null : 'Choose one of the options';
+			return field.options.some((o) => o.value === value) ||
+				(current !== undefined && value === current)
+				? null
+				: 'Choose one of the options';
 		default:
 			return null;
 	}
