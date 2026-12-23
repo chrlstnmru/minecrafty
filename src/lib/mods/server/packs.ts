@@ -1,12 +1,11 @@
 import { and, eq } from 'drizzle-orm';
-import { join } from 'node:path';
 
 import { db } from '#lib/server/db/index.js';
 import { installedMods } from '#lib/server/db/schema.js';
 import { assertWritable } from '#lib/server/instance-jobs.js';
-import { getInstance, serverDir } from '#lib/server/instances.js';
+import { getInstance } from '#lib/server/instances.js';
 import * as modrinth from '#lib/server/modrinth.js';
-import { readProperties, setProperties } from '#lib/server/server-properties.js';
+import { readInstanceProperties, setInstanceProperties } from '#lib/server/server-properties.js';
 
 import { removeRow, setServerPackRow } from './installed-mods';
 import {
@@ -26,8 +25,6 @@ function instanceRow(instanceId: number) {
 	if (!inst) throw new Error('Instance not found');
 	return inst;
 }
-
-const propsFile = (instanceId: number) => join(serverDir(instanceId), 'server.properties');
 
 function currentRow(instanceId: number) {
 	return db
@@ -68,7 +65,7 @@ const fromPrompt = (raw: string) => {
 };
 
 export function serverPack(instanceId: number): ServerPack {
-	const props = readProperties(propsFile(instanceId));
+	const props = readInstanceProperties(instanceId);
 	const pack = currentRow(instanceId) ?? null;
 	const url = props['resource-pack'] || null;
 	return {
@@ -90,10 +87,14 @@ export async function useAsServerPack(instanceId: number, projectId: string, ver
 	const file = pickFile(version, null);
 	if (!file.url.startsWith('https://')) throw new Error('The pack has no public download URL');
 
-	setProperties(propsFile(instanceId), {
-		'resource-pack': file.url,
-		'resource-pack-sha1': file.hashes.sha1
-	});
+	setInstanceProperties(
+		instanceId,
+		{
+			'resource-pack': file.url,
+			'resource-pack-sha1': file.hashes.sha1
+		},
+		{ held: true }
+	);
 
 	const [project] = await modrinth.getProjects([projectId]);
 	setServerPackRow(instanceId, {
@@ -116,8 +117,7 @@ export function setServerPackOptions(
 	options: { required: boolean; prompt: string }
 ) {
 	instanceRow(instanceId);
-	assertWritable(instanceId);
-	setProperties(propsFile(instanceId), {
+	setInstanceProperties(instanceId, {
 		'require-resource-pack': options.required,
 		'resource-pack-prompt': toPrompt(options.prompt.trim())
 	});
@@ -127,6 +127,6 @@ export function removePack(instanceId: number, rowId: number) {
 	assertWritable(instanceId);
 	const row = currentRow(instanceId);
 	if (!row || row.id !== rowId) throw new Error('Not in use');
-	setProperties(propsFile(instanceId), { 'resource-pack': '', 'resource-pack-sha1': '' });
+	setInstanceProperties(instanceId, { 'resource-pack': '', 'resource-pack-sha1': '' });
 	removeRow(row.id);
 }

@@ -8,6 +8,7 @@ import { playerActionSchema } from '#lib/schemas/players.js';
 import { fakeRcon, stopFakeRcon } from '#test/fake-rcon.js';
 import { useFakeRunner, type FakeRunner } from '#test/fake-runner.js';
 import { makeInstance } from '#test/instance.js';
+import { holdJob } from '#test/jobs.js';
 
 import { db } from './db';
 import { instances } from './db/schema';
@@ -178,6 +179,18 @@ describe('with the server stopped', () => {
 
 	it('cannot kick anyone', async () => {
 		await expect(act({ type: 'kick', name: 'Steve' })).rejects.toThrow(/stopped/);
+	});
+
+	it('refuses file edits and whitelist changes while the instance is busy', async () => {
+		const release = await holdJob(id, 'restore');
+		try {
+			await expect(act({ type: 'whitelist-add', name: 'Steve' })).rejects.toThrow(
+				/restore is in progress/
+			);
+			await expect(P.setWhitelistEnabled(id, true)).rejects.toThrow(/restore is in progress/);
+		} finally {
+			await release();
+		}
 	});
 
 	it('asks Mojang on an online-mode server, and uses the name as Mojang spells it', async () => {
