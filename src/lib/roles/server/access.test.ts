@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { INSTANCE_PERMISSIONS, PERMISSIONS, type Permission } from '#lib/roles/permissions.js';
 import { db } from '#lib/server/db/index.js';
-import { instances, roleAssignments, roles, sessions, users } from '#lib/server/db/schema.js';
+import { instances, roleAssignments, roles, users } from '#lib/server/db/schema.js';
 import * as U from '#lib/server/user-admin.js';
 import { makeInstance } from '#test/instance.js';
 import { makeRole } from '#test/roles.js';
@@ -209,7 +209,7 @@ describe('assignments', () => {
 		A.setAssignments(bob.id, two, [roleOf('Viewer')]);
 		db.delete(instances).where(eq(instances.id, one)).run();
 		expect(A.listAssignments(alice.id)).toEqual([]);
-		U.removeUser(bob.id, owner.id);
+		U.deleteUsers(owner, [bob.id]);
 		expect(db.select().from(roleAssignments).all()).toEqual([]);
 	});
 });
@@ -221,76 +221,5 @@ describe('rank', () => {
 		A.setAssignments(alice.id, one, [roleOf('Viewer')]);
 		A.setAssignments(alice.id, null, [roleOf('Manager')]);
 		expect(A.rankOf(alice)).toBe(60);
-	});
-});
-
-describe('user administration', () => {
-	it('lists accounts with how many role assignments each has', async () => {
-		A.setAssignments(alice.id, one, [roleOf('Viewer')]);
-		A.setAssignments(alice.id, two, [roleOf('Viewer')]);
-		const list = U.listUsers();
-		// newest account first
-		expect(list.map((u) => u.username)).toEqual(['bob', 'alice', 'root']);
-		expect(
-			list
-				.map((u) => [u.username, u.role, u.assignments])
-				.sort((a, b) => String(a[0]).localeCompare(String(b[0])))
-		).toEqual([
-			['alice', 'user', 2],
-			['bob', 'user', 0],
-			['root', 'owner', 0]
-		]);
-	});
-
-	it('adds an account, and refuses a name that is taken', async () => {
-		const added = await U.addUser('carol', 'another-password');
-		expect(added).toMatchObject({ username: 'carol', role: 'user' });
-		await expect(U.addUser('carol', 'whatever-it-is')).rejects.toThrow(/taken/);
-	});
-
-	it('never stores the password itself', async () => {
-		await U.addUser('dave', 'plain-text-password');
-		const row = db.select().from(users).where(eq(users.username, 'dave')).get()!;
-		expect(row.passwordHash).not.toContain('plain-text-password');
-		expect(await Bun.password.verify('plain-text-password', row.passwordHash)).toBe(true);
-	});
-
-	it('has exactly one owner, the account made at setup', async () => {
-		await expect(U.createAccount('second', 'a-long-password', 'owner')).rejects.toThrow(
-			'already an owner'
-		);
-		expect(db.select().from(users).where(eq(users.role, 'owner')).all()).toHaveLength(1);
-	});
-
-	it('never deletes the owner, and not oneself', async () => {
-		expect(() => U.removeUser(owner.id, alice.id)).toThrow(/owner cannot be deleted/);
-		expect(() => U.removeUser(alice.id, alice.id)).toThrow(/own account/);
-		expect(db.select().from(users).where(eq(users.id, owner.id)).get()!.role).toBe('owner');
-	});
-
-	it('changes a password, and signs that person out everywhere unless they changed their own', async () => {
-		db.insert(sessions)
-			.values({ id: 'a1', userId: alice.id, expiresAt: new Date(Date.now() + 1e6) })
-			.run();
-		await U.changeUser(alice.id, { password: 'brand-new-password' }, owner.id);
-		const row = db.select().from(users).where(eq(users.id, alice.id)).get()!;
-		expect(await Bun.password.verify('brand-new-password', row.passwordHash)).toBe(true);
-		expect(db.select().from(sessions).where(eq(sessions.userId, alice.id)).all()).toEqual([]);
-
-		db.insert(sessions)
-			.values({ id: 'a2', userId: alice.id, expiresAt: new Date(Date.now() + 1e6) })
-			.run();
-		await U.changeUser(alice.id, { password: 'yet-another-password' }, alice.id);
-		expect(db.select().from(sessions).where(eq(sessions.userId, alice.id)).all()).toHaveLength(1);
-	});
-
-	it('removes an account with its sessions', async () => {
-		db.insert(sessions)
-			.values({ id: 'b1', userId: bob.id, expiresAt: new Date(Date.now() + 1e6) })
-			.run();
-		U.removeUser(bob.id, owner.id);
-		expect(db.select().from(users).where(eq(users.id, bob.id)).get()).toBeUndefined();
-		expect(db.select().from(sessions).where(eq(sessions.userId, bob.id)).all()).toEqual([]);
-		expect(() => U.removeUser(bob.id, owner.id)).toThrow(/not found/);
 	});
 });

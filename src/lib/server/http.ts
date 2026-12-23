@@ -1,5 +1,8 @@
 import { error } from '@sveltejs/kit';
 
+/** The caller is signed in but not allowed to perform this action (403). */
+export class ForbiddenError extends Error {}
+
 /** A file a change was built on has changed since it was opened. */
 export class StaleFile extends Error {
 	constructor() {
@@ -46,6 +49,7 @@ export async function userFacing<T>(fn: () => Promise<T>): Promise<T> {
 		return await fn();
 	} catch (e) {
 		if (e && typeof e === 'object' && 'status' in e) throw e; // already an HttpError
+		if (e instanceof ForbiddenError) error(403, e.message);
 		if (e instanceof ChangeRefused)
 			error(400, { message: e.message, path: e.path, reason: e.kind });
 		error(400, e instanceof Error ? e.message : 'Something went wrong');
