@@ -1,64 +1,17 @@
 import { eq } from 'drizzle-orm';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { ClientMessage, ServerMessage } from '#runner/protocol.js';
-
+import { useFakeRunner, type FakeRunner } from '#test/fake-runner.js';
 import { makeInstance } from '#test/instance.js';
 
+import * as B from './backups';
 import { db } from './db';
 import { instances } from './db/schema';
+import { deleteInstance, getInstance, instanceDir, serverDir } from './instances';
 
-// The runner is replaced by a fake: whether the server runs, and what it logs in answer to a
-// command, are decided per test.
-const fake = vi.hoisted(() => ({
-	running: false,
-	sent: [] as string[],
-	reply: {} as Record<string, string | null>,
-	history: [] as string[],
-	push: null as null | ((line: string) => void)
-}));
-
-vi.mock('./runner-client', () => ({
-	status: async () =>
-		fake.running ? { state: 'running', pid: 1, startedAt: 0, exitCode: null } : null,
-	send: async (_dir: string, _id: number, msg: ClientMessage) => {
-		if (msg.type !== 'stdin') return true;
-		fake.sent.push(msg.line);
-		const answer = fake.reply[msg.line];
-		if (answer) setTimeout(() => fake.push?.(answer), 10);
-		return true;
-	},
-	subscribe: async () => {
-		let seq = 0;
-		const queue: ServerMessage[] = fake.history.map((line) => ({ type: 'log', seq: ++seq, line }));
-		let wake: (() => void) | null = null;
-		let closed = false;
-		fake.push = (line) => {
-			queue.push({ type: 'log', seq: ++seq, line });
-			wake?.();
-		};
-		return {
-			async nextBatch() {
-				while (!queue.length) {
-					if (closed) return null;
-					await new Promise<void>((resolve) => (wake = resolve));
-				}
-				return queue.splice(0);
-			},
-			close() {
-				closed = true;
-				wake?.();
-			}
-		};
-	}
-}));
-
-const B = await import('./backups');
-const L = await import('./live-server');
-const { deleteInstance, getInstance, instanceDir, serverDir } = await import('./instances');
-
+let fake: FakeRunner;
 let id: number;
 let root: string;
 const put = (rel: string, content: string) => {
@@ -67,14 +20,7 @@ const put = (rel: string, content: string) => {
 };
 
 beforeEach(() => {
-	Object.assign(L.saveTiming, { quietMs: 30, saveOffMs: 300, saveAllMs: 300 });
-	Object.assign(fake, {
-		running: false,
-		sent: [],
-		reply: {},
-		history: [],
-		push: null
-	});
+	fake = useFakeRunner();
 	id = makeInstance().id;
 	root = serverDir(id);
 	put('world/level.dat', 'level-v1');
@@ -82,6 +28,10 @@ beforeEach(() => {
 	put('server.properties', 'motd=one\n');
 	put('logs/latest.log', 'old log line');
 	put('crash-reports/crash.txt', 'boom');
+});
+
+afterEach(() => {
+	fake.restore();
 });
 
 const filesIn = (dir: string, base = dir): string[] =>
@@ -248,7 +198,7 @@ describe('backing up a running server', () => {
 			'save-all flush': '[12:00:01] [Server thread/INFO]: Saved the game'
 		};
 		await B.createBackup(id);
-		expect(fake.sent).toEqual(['save-off', 'save-all flush', 'save-on']);
+		expect(fake.stdin).toEqual(['save-off', 'save-all flush', 'save-on']);
 	});
 
 	it('ignores confirmations that were already in the log before the backup began', async () => {
@@ -259,7 +209,7 @@ describe('backing up a running server', () => {
 		];
 		fake.reply = { 'save-off': null };
 		await expect(B.createBackup(id)).rejects.toThrow(/did not confirm it paused saving/);
-		expect(fake.sent).toEqual(['save-off', 'save-on']);
+		expect(fake.stdin).toEqual(['save-off', 'save-on']);
 	});
 
 	it('turns autosave back on even when the world never finished saving', async () => {
@@ -269,7 +219,7 @@ describe('backing up a running server', () => {
 			'save-all flush': null
 		};
 		await expect(B.createBackup(id)).rejects.toThrow(/did not finish saving/);
-		expect(fake.sent).toEqual(['save-off', 'save-all flush', 'save-on']);
+		expect(fake.stdin).toEqual(['save-off', 'save-all flush', 'save-on']);
 		expect(B.listBackups(id)).toEqual([]);
 	});
 });

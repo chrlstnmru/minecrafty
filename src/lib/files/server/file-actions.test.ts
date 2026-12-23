@@ -1,40 +1,36 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Actor } from '#lib/roles/server/access.js';
 
+import { jobState } from '#lib/server/instance-jobs.js';
+import { serverDir } from '#lib/server/instances.js';
+import { useFakeRunner, type FakeRunner } from '#test/fake-runner.js';
+import {
+	addFile,
+	moveEntries,
+	moveEntry,
+	removeEntries,
+	removeEntry,
+	saveFile,
+	saveFiles
+} from '#test/file-changes.js';
 import { makeInstance } from '#test/instance.js';
 import { holdJob } from '#test/jobs.js';
 
-// Whether the server runs is decided per test; the runner itself is replaced.
-const state = vi.hoisted(() => ({ running: false, onStatus: null as (() => void) | null }));
-
-vi.mock('#lib/server/runner-client.js', () => ({
-	status: async () => {
-		state.onStatus?.();
-		return state.running ? { state: 'running', pid: 1, startedAt: 0, exitCode: null } : null;
-	},
-	send: async () => true,
-	subscribe: async () => null
-}));
-
-const F = await import('./files');
-const { addFile, moveEntries, moveEntry, removeEntries, removeEntry, saveFile, saveFiles } =
-	await import('#test/file-changes.js');
-const { jobState } = await import('#lib/server/instance-jobs.js');
-const { serverDir } = await import('#lib/server/instances.js');
-const uploads = await import('./uploads');
+import * as F from './files';
+import * as uploads from './uploads';
 
 const owner: Actor = { id: 1, role: 'owner' };
 const member: Actor = { id: 2, role: 'user' };
 
+let state: FakeRunner;
 let id: number;
 let root: string;
 
 beforeEach(() => {
-	state.running = false;
-	state.onStatus = null;
+	state = useFakeRunner();
 	uploads.sweepUploads();
 	id = makeInstance().id;
 	root = serverDir(id);
@@ -43,6 +39,10 @@ beforeEach(() => {
 	writeFileSync(join(root, 'world/level.dat'), 'level');
 	writeFileSync(join(root, 'server.jar'), 'JAR');
 	writeFileSync(join(root, 'a.txt'), 'a');
+});
+
+afterEach(() => {
+	state.restore();
 });
 
 const file = (name: string, text = 'x') => new File([text], name);
