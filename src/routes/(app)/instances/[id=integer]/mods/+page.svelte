@@ -4,11 +4,11 @@
 
 	import type { ModListItem } from '#lib/mods/mod-list.js';
 
+	import { instanceModCatalog } from '#lib/catalog.js';
 	import InstalledBrowseTabs from '#lib/components/installed-browse-tabs.svelte';
 	import ModList from '#lib/components/mod-list.svelte';
 	import ModVersionsSheet from '#lib/components/mod-versions-sheet.svelte';
 	import PackBrowser from '#lib/components/pack-browser.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { viewParam } from '#lib/installed-browse.svelte.js';
 	import { getInstance } from '#lib/instances.remote.js';
@@ -29,6 +29,7 @@
 
 	// the route only matches when `[id=integer]` parses, so this is always a number
 	const id = $derived(page.params.id!);
+	const catalog = $derived(instanceModCatalog(id));
 	// Starts the list and the update check together; the await below joins the request in flight.
 	$effect.pre(() => {
 		void installedMods(id).current;
@@ -238,8 +239,7 @@
 				</Card.Root>
 			{:else}
 				<PackBrowser
-					kind="mod"
-					instanceId={id}
+					{catalog}
 					noun={info.noun}
 					description="From Modrinth, for {info.loader} on Minecraft {info.mcVersion}. Required dependencies are installed with them."
 					actionLabel="Install"
@@ -255,7 +255,7 @@
 {#if info?.supported && picker}
 	<ModVersionsSheet
 		bind:open={pickerOpen}
-		instanceId={id}
+		{catalog}
 		projectId={picker.projectId}
 		title={picker.title}
 		noun={info.noun}

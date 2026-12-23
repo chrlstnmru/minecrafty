@@ -4,6 +4,7 @@
 
 	import type { ModListItem } from '#lib/mods/mod-list.js';
 
+	import { packModCatalog } from '#lib/catalog.js';
 	import InstalledBrowseTabs from '#lib/components/installed-browse-tabs.svelte';
 	import ModList from '#lib/components/mod-list.svelte';
 	import ModVersionsSheet from '#lib/components/mod-versions-sheet.svelte';
@@ -24,6 +25,7 @@
 
 	// the route only matches when `[id=integer]` parses, so this is always a number
 	const id = $derived(Number(page.params.id));
+	const catalog = $derived(packModCatalog(id));
 	const pack = $derived(await getLocalPack({ id }));
 	const canWrite = $derived(data.panel.includes('modpacks.write'));
 	const view = viewParam(() => canWrite);
@@ -104,8 +106,7 @@
 			</Card.Root>
 		{:else}
 			<PackBrowser
-				kind="pack"
-				instanceId={id}
+				{catalog}
 				noun="mod"
 				description="Mods for {pack.loader} on Minecraft {pack.mcVersion}. Required dependencies come with them, each pinned to one version."
 				actionLabel="Add"
@@ -120,8 +121,7 @@
 {#if picker}
 	<ModVersionsSheet
 		bind:open={pickerOpen}
-		kind="pack"
-		instanceId={id}
+		{catalog}
 		projectId={picker.projectId!}
 		title={picker.title}
 		noun="mod"
