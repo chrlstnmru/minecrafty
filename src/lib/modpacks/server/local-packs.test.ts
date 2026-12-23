@@ -272,6 +272,26 @@ describe('changing the Minecraft version', () => {
 		expect(after.files.find((f) => f.projectId === 'sodium')!.versionNumber).toBe('1.0');
 		expect(after.files.some((f) => f.projectId === 'lithium')).toBe(false);
 	});
+
+	it('includes the server pack in the preview and refuses to drop an incompatible one unless confirmed', async () => {
+		fake.versions.push({
+			...version('rp-only-21', '1.0', ['1.21.1']),
+			loaders: ['minecraft']
+		});
+		const pack = await make();
+		await P.setServerPack(pack.id, 'rp-only-21');
+
+		const preview = await P.previewVersionChange(pack.id, '1.20.1');
+		expect(preview.serverPack).toEqual({ status: 'incompatible', title: 'RP-ONLY-21' });
+		await expect(P.applyVersionChange(pack.id, '1.20.1')).rejects.toThrow(/server pack/i);
+		expect(P.getPack(pack.id).serverPackProjectId).toBe('rp-only-21');
+
+		await P.applyVersionChange(pack.id, '1.20.1', true);
+		expect(P.getPack(pack.id)).toMatchObject({
+			mcVersion: '1.20.1',
+			serverPackProjectId: null
+		});
+	});
 });
 
 describe('searching mods', () => {
