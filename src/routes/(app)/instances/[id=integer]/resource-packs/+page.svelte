@@ -4,6 +4,7 @@
 
 	import type { ModListItem } from '#lib/mods/mod-list.js';
 
+	import { instanceResourcePackCatalog } from '#lib/catalog.js';
 	import * as Form from '#lib/components/form/index.js';
 	import InstalledBrowseTabs from '#lib/components/installed-browse-tabs.svelte';
 	import ModList from '#lib/components/mod-list.svelte';
@@ -24,6 +25,7 @@
 
 	// the route only matches when `[id=integer]` parses, so this is always a number
 	const id = $derived(page.params.id!);
+	const catalog = $derived(instanceResourcePackCatalog(id));
 	const current = $derived(await serverPack(id));
 	const pack = $derived(current.pack);
 	const installedIds = $derived(new Set(pack ? [pack.projectId] : []));
@@ -151,7 +153,7 @@
 			</Card.Root>
 		{:else}
 			<PackBrowser
-				instanceId={id}
+				{catalog}
 				noun="resource pack"
 				description="From Modrinth, for this Minecraft version. Choosing one replaces the current server pack."
 				actionLabel="Use as server pack"
@@ -165,8 +167,7 @@
 {#if pack}
 	<ModVersionsSheet
 		bind:open={pickerOpen}
-		kind="resourcepack"
-		instanceId={id}
+		{catalog}
 		projectId={pack.projectId}
 		title={pack.title}
 		noun="resource pack"

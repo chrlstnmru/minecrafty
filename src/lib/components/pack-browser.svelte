@@ -3,6 +3,8 @@
 	import SearchIcon from '@tabler/icons-svelte/icons/search';
 	import SearchOffIcon from '@tabler/icons-svelte/icons/search-off';
 
+	import type { Catalog } from '#lib/catalog.js';
+
 	import ModVersionsSheet from '#lib/components/mod-versions-sheet.svelte';
 	import SideTags from '#lib/components/side-tags.svelte';
 	import SkeletonRows from '#lib/components/skeleton-rows.svelte';
@@ -13,14 +15,10 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import { searchPackMods, searchPackResourcePacks } from '#lib/modpacks/builder.remote.js';
-	import { searchMods } from '#lib/mods/mods.remote.js';
-	import { searchPacks } from '#lib/mods/packs.remote.js';
 	import { UrlParam } from '#lib/url-param.svelte.js';
 
 	let {
-		instanceId,
-		kind = 'resourcepack',
+		catalog,
 		noun,
 		description,
 		actionLabel,
@@ -29,10 +27,7 @@
 		actions = [],
 		onInstall
 	}: {
-		/** the instance's id, or the pack's when `kind` is `pack` */
-		instanceId: number;
-		/** `mod`: mods or plugins for an instance; `pack` and `pack-resourcepack`: for a modpack made in the builder, whose id `instanceId` then is */
-		kind?: 'resourcepack' | 'mod' | 'pack' | 'pack-resourcepack';
+		catalog: Catalog;
 		noun: string;
 		description: string;
 		actionLabel: string;
@@ -66,15 +61,7 @@
 		return () => clearTimeout(timer);
 	});
 
-	const results = $derived(
-		kind === 'pack'
-			? searchPackMods({ id: instanceId, query: debounced, limit })
-			: kind === 'pack-resourcepack'
-				? searchPackResourcePacks({ id: instanceId, query: debounced, limit })
-				: kind === 'mod'
-					? searchMods({ id: instanceId, query: debounced, limit })
-					: searchPacks({ id: instanceId, query: debounced, limit })
-	);
+	const results = $derived(catalog.search(debounced, limit));
 
 	let picker = $state<{ projectId: string; title: string } | null>(null);
 	let pickerOpen = $state(false);
@@ -120,7 +107,7 @@
 						<div class="min-w-0 flex-1">
 							<div class="flex items-baseline gap-2">
 								<span class="truncate text-sm font-medium">{hit.title}</span>
-								{#if kind === 'mod' || kind === 'pack'}
+								{#if catalog.showsSides}
 									<SideTags
 										clientSide={hit.client_side}
 										serverSide={hit.server_side}
@@ -247,8 +234,7 @@
 {#if picker}
 	<ModVersionsSheet
 		bind:open={pickerOpen}
-		{instanceId}
-		{kind}
+		{catalog}
 		projectId={picker.projectId}
 		title={picker.title}
 		{noun}

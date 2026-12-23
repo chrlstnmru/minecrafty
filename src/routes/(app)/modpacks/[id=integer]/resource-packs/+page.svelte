@@ -4,6 +4,7 @@
 
 	import type { ModListItem } from '#lib/mods/mod-list.js';
 
+	import { packResourcePackCatalog } from '#lib/catalog.js';
 	import InstalledBrowseTabs from '#lib/components/installed-browse-tabs.svelte';
 	import ModList from '#lib/components/mod-list.svelte';
 	import ModVersionsSheet from '#lib/components/mod-versions-sheet.svelte';
@@ -26,6 +27,7 @@
 
 	// the route only matches when `[id=integer]` parses, so this is always a number
 	const id = $derived(Number(page.params.id));
+	const catalog = $derived(packResourcePackCatalog(id));
 	const pack = $derived(await getLocalPack({ id }));
 	const canWrite = $derived(data.panel.includes('modpacks.write'));
 	const view = viewParam(() => canWrite);
@@ -120,8 +122,7 @@
 			</Card.Root>
 		{:else}
 			<PackBrowser
-				kind="pack-resourcepack"
-				instanceId={id}
+				{catalog}
 				noun="resource pack"
 				description="For Minecraft {pack.mcVersion}. Add puts one in the .mrpack for players' launchers; the menu next to it makes one the server pack instead."
 				actionLabel="Add"
@@ -144,8 +145,7 @@
 {#if picker}
 	<ModVersionsSheet
 		bind:open={pickerOpen}
-		kind="pack-resourcepack"
-		instanceId={id}
+		{catalog}
 		projectId={picker.projectId!}
 		title={picker.title}
 		noun="resource pack"

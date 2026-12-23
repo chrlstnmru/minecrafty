@@ -1,32 +1,28 @@
 <script lang="ts">
 	import PackageOffIcon from '@tabler/icons-svelte/icons/package-off';
 
+	import type { Catalog } from '#lib/catalog.js';
+
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { packModVersions, packResourcePackVersions } from '#lib/modpacks/builder.remote.js';
-	import { modVersions } from '#lib/mods/mods.remote.js';
-	import { packVersions } from '#lib/mods/packs.remote.js';
 
 	let {
 		open = $bindable(false),
-		instanceId,
+		catalog,
 		projectId,
 		title,
 		noun,
-		kind = 'mod',
 		currentVersionId,
 		onSelect
 	}: {
 		open?: boolean;
-		instanceId: number;
+		catalog: Catalog;
 		projectId: string;
 		title: string;
 		noun: string;
-		/** `pack` and `pack-resourcepack`: for a modpack made in the builder, where `instanceId` is the pack's id */
-		kind?: 'mod' | 'resourcepack' | 'pack' | 'pack-resourcepack';
 		/** set when changing an installed mod; that version is marked and not selectable */
 		currentVersionId?: string;
 		onSelect: (versionId: string) => Promise<void>;
@@ -37,17 +33,7 @@
 	$effect(() => {
 		if (open) asked = true;
 	});
-	const versions = $derived(
-		!asked
-			? null
-			: kind === 'mod'
-				? modVersions({ id: instanceId, projectId })
-				: kind === 'pack'
-					? packModVersions({ id: instanceId, projectId })
-					: kind === 'pack-resourcepack'
-						? packResourcePackVersions({ id: instanceId, projectId })
-						: packVersions({ id: instanceId, projectId })
-	);
+	const versions = $derived(asked ? catalog.versions(projectId) : null);
 
 	const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 	const typeVariant = { release: 'mint', beta: 'amber', alpha: 'amber' } as const;
@@ -63,8 +49,9 @@
 		<Sheet.Header>
 			<Sheet.Title>{title}</Sheet.Title>
 			<Sheet.Description>
-				Versions that run on this server's loader and Minecraft version. Required dependencies are
-				installed with the {noun}.
+				Versions that run on {catalog.targetSummary}.{#if catalog.showsSides}
+					Required dependencies are installed with the {noun}.
+				{/if}
 			</Sheet.Description>
 		</Sheet.Header>
 		<div class="flex-1 overflow-y-auto px-4 pb-4">
@@ -108,9 +95,7 @@
 						<Empty.Header>
 							<Empty.Media variant="icon"><PackageOffIcon /></Empty.Media>
 							<Empty.Title>No compatible versions</Empty.Title>
-							<Empty.Description>
-								Nothing here runs on this server's loader and Minecraft version.
-							</Empty.Description>
+							<Empty.Description>Nothing here runs on {catalog.targetSummary}.</Empty.Description>
 						</Empty.Header>
 					</Empty.Root>
 				{/if}
