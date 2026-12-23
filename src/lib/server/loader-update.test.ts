@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { runner } from '#test/fake-runner.js';
+import { useFakeRunner, type FakeRunner } from '#test/fake-runner.js';
 import { makeInstance } from '#test/instance.js';
 
 import { db } from './db';
@@ -18,8 +18,6 @@ const fake = vi.hoisted(() => ({
 	install: null as null | ((dir: string, mc: string, build?: string) => void),
 	seen: [] as { dir: string; mc: string; build?: string }[]
 }));
-
-vi.mock('./runner-client', async () => (await import('#test/fake-runner.js')).fakeRunnerClient);
 
 vi.mock('./java', async (original) => ({
 	...(await original<typeof import('./java')>()),
@@ -47,6 +45,7 @@ const lastOutcome = (id: number) => jobState(id).outcome;
 const { listBackups } = await import('./backups');
 const { getInstance, instanceDir, serverDir } = await import('./instances');
 
+let runner: FakeRunner;
 let id: number;
 let root: string;
 const put = (rel: string, content = 'x') => {
@@ -56,7 +55,7 @@ const put = (rel: string, content = 'x') => {
 const state = () => getInstance(id)!;
 
 beforeEach(() => {
-	runner.running = false;
+	runner = useFakeRunner();
 	Object.assign(fake, {
 		builds: { '1.21.4': '130', '1.21.5': '140', '1.20.1': '20' },
 		lists: { '1.21.4': ['130', '125', '120'], '1.21.5': ['140', '135'] },
@@ -71,6 +70,10 @@ beforeEach(() => {
 	put('world/level.dat', 'level');
 	put('server.properties', 'motd=hi\n');
 	db.update(instances).set({ loaderVersion: '120' }).where(eq(instances.id, id)).run();
+});
+
+afterEach(() => {
+	runner.restore();
 });
 
 const run = async (mcVersion: string, backup = false) => {

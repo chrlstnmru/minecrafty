@@ -1,30 +1,12 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { ClientMessage, RunnerStatus } from '#runner/protocol.js';
-
+import { useFakeRunner, type FakeRunner } from '#test/fake-runner.js';
 import { makeInstance } from '#test/instance.js';
 
-// The runner is replaced: a test lists the states it reports, one per status check, the last repeating.
-const fake = vi.hoisted(() => ({
-	states: [] as (RunnerStatus['state'] | null)[],
-	checks: 0,
-	sent: [] as ClientMessage[]
-}));
+import * as I from './instances';
 
-vi.mock('./runner-client', () => ({
-	status: async () => {
-		const state = fake.states[Math.min(fake.checks++, fake.states.length - 1)];
-		return state ? { state, pid: 1, startedAt: 1, exitCode: null } : null;
-	},
-	send: async (_dir: string, _id: number, msg: ClientMessage) => {
-		fake.sent.push(msg);
-		return true;
-	}
-}));
-
-const I = await import('./instances');
-const L = await import('./live-server');
+let fake: FakeRunner;
 
 /** An instance whose start fails at once on the EULA, so reaching the start is visible without a JVM. */
 function instance() {
@@ -35,8 +17,11 @@ function instance() {
 }
 
 beforeEach(() => {
-	Object.assign(fake, { states: [], checks: 0, sent: [] });
-	Object.assign(L.stopTiming, { timeoutMs: 200, pollMs: 5 });
+	fake = useFakeRunner();
+});
+
+afterEach(() => {
+	fake.restore();
 });
 
 describe('restartInstance', () => {

@@ -6,18 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { playerActionSchema } from '#lib/schemas/players.js';
 import { fakeRcon, stopFakeRcon } from '#test/fake-rcon.js';
-import { runner } from '#test/fake-runner.js';
+import { useFakeRunner, type FakeRunner } from '#test/fake-runner.js';
 import { makeInstance } from '#test/instance.js';
 
 import { db } from './db';
 import { instances } from './db/schema';
-import { closeAllRcon } from './rcon-sessions';
+import { serverDir } from './instances';
+import * as P from './players';
 
-vi.mock('./runner-client', async () => (await import('#test/fake-runner.js')).fakeRunnerClient);
-
-const P = await import('./players');
-const { serverDir } = await import('./instances');
-
+let runner: FakeRunner;
 let id: number;
 let root: string;
 const put = (name: string, data: unknown) =>
@@ -33,7 +30,7 @@ const withRcon = (handler: (command: string) => string) => {
 };
 
 beforeEach(() => {
-	runner.running = false;
+	runner = useFakeRunner();
 	id = makeInstance().id;
 	root = serverDir(id);
 	mkdirSync(root, { recursive: true });
@@ -41,7 +38,7 @@ beforeEach(() => {
 	put('server.properties', 'online-mode=false\n');
 });
 afterEach(() => {
-	closeAllRcon();
+	runner.restore();
 	stopFakeRcon();
 	vi.unstubAllGlobals();
 });

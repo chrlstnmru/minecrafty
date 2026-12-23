@@ -1,22 +1,170 @@
 import { eq } from 'drizzle-orm';
+import { existsSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 
-import type { RunnerStatus, ServerMessage } from '#runner/protocol.js';
+import type { ClientMessage, RunnerStatus, ServerMessage } from '#runner/protocol.js';
 
-import type { Subscription } from './runner-client';
+import { socketPath } from '#runner/protocol.js';
 
 import { instanceDir } from './config';
 import { db } from './db';
 import { instances } from './db/schema';
-import { RconError } from './rcon';
-import { rconCommand } from './rcon-sessions';
-import * as runner from './runner-client';
+import { closeAllRcon, rconCommand, RconError } from './rcon';
 
-// What the panel can do to an instance's running server, by instance id. The runner socket, the
-// rule for "running", RCON and the waits on the server's own timing all stay behind this file.
+// What the panel can do to an instance's running server, by instance id. The runner socket
+// transport, the rule for "running", RCON and the waits on the server's own timing all stay
+// behind this file.
+
+type Subscription = {
+	/**
+	 * Waits for output, gives a burst a moment to arrive, then returns it all at once.
+	 * Returns null once the runner has closed the connection and everything was read.
+	 */
+	nextBatch(coalesceMs?: number): Promise<ServerMessage[] | null>;
+	close(): void;
+};
+
+/** Port between the live-server module and a runner process (Unix socket in prod, fake in tests). */
+export type RunnerTransport = {
+	status(dir: string, id: number): Promise<RunnerStatus | null>;
+	send(dir: string, id: number, msg: ClientMessage): Promise<boolean>;
+	subscribe(
+		dir: string,
+		id: number,
+		resume?: { after?: number; run?: number }
+	): Promise<Subscription | null>;
+};
+
+export type LiveServerTiming = {
+	stopTimeoutMs?: number;
+	stopPollMs?: number;
+	saveQuietMs?: number;
+	saveOffMs?: number;
+	saveAllMs?: number;
+};
+
+type MessageHandler = (msg: ServerMessage) => void;
+
+/** Opens a local socket to the instance's runner; null when no runner is listening. */
+async function connectSocket(
+	dir: string,
+	id: number,
+	onMessage: MessageHandler,
+	onClose?: () => void
+) {
+	let buf = '';
+	try {
+		return await Bun.connect({
+			unix: socketPath(dir, id),
+			socket: {
+				data(_s, chunk) {
+					buf += chunk.toString();
+					const lines = buf.split('\n');
+					buf = lines.pop() ?? '';
+					for (const line of lines) if (line) onMessage(JSON.parse(line));
+				},
+				close: onClose,
+				error() {}
+			}
+		});
+	} catch {
+		// a leftover pid file without a listening socket means the runner died
+		rmSync(join(dir, 'runner.pid'), { force: true });
+		return null;
+	}
+}
+
+const socketRunner: RunnerTransport = {
+	async send(dir, id, msg) {
+		const socket = await connectSocket(dir, id, () => {});
+		if (!socket) return false;
+		socket.write(JSON.stringify(msg) + '\n');
+		socket.flush();
+		socket.end();
+		return true;
+	},
+
+	async status(dir, id) {
+		if (!existsSync(join(dir, 'runner.pid'))) return null;
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => resolve(null), 2000);
+			connectSocket(dir, id, (msg) => {
+				if (msg.type !== 'status') return;
+				clearTimeout(timer);
+				resolve(msg);
+			}).then((socket) => {
+				if (!socket) return resolve(null);
+				socket.write(JSON.stringify({ type: 'status' } satisfies ClientMessage) + '\n');
+				socket.flush();
+				setTimeout(() => socket.end(), 100);
+			});
+		});
+	},
+
+	async subscribe(dir, id, resume = {}) {
+		const queue: ServerMessage[] = [];
+		let closed = false;
+		let wake: (() => void) | null = null;
+		const notify = () => wake?.();
+
+		const socket = await connectSocket(
+			dir,
+			id,
+			(msg) => {
+				queue.push(msg);
+				notify();
+			},
+			() => {
+				closed = true;
+				notify();
+			}
+		);
+		if (!socket) return null;
+		socket.write(JSON.stringify({ type: 'subscribe', ...resume } satisfies ClientMessage) + '\n');
+		socket.flush();
+
+		return {
+			async nextBatch(coalesceMs = 100) {
+				while (!queue.length) {
+					if (closed) return null;
+					await new Promise<void>((resolve) => (wake = resolve));
+					wake = null;
+				}
+				await Bun.sleep(coalesceMs);
+				return queue.splice(0);
+			},
+			close() {
+				closed = true;
+				socket.end();
+				notify();
+			}
+		};
+	}
+};
+
+const DEFAULT_TIMING: Required<LiveServerTiming> = {
+	stopTimeoutMs: 3 * 60_000,
+	stopPollMs: 500,
+	saveQuietMs: 300,
+	saveOffMs: 15_000,
+	saveAllMs: 120_000
+};
+
+let transport: RunnerTransport = socketRunner;
+let timing: Required<LiveServerTiming> = { ...DEFAULT_TIMING };
+
+/** Swaps the runner transport adapter (and optional wait timings) for tests; null restores defaults. */
+export function setRunnerTransport(next: RunnerTransport | null, overrides?: LiveServerTiming) {
+	transport = next ?? socketRunner;
+	timing = next ? { ...DEFAULT_TIMING, ...overrides } : { ...DEFAULT_TIMING };
+}
+
+/** Closes every kept RCON connection; for test teardown. */
+export const closeRcon = () => closeAllRcon();
 
 /** The runner's report on the instance's server, or null when it has no runner. */
 export const status = (id: number): Promise<RunnerStatus | null> =>
-	runner.status(instanceDir(id), id);
+	transport.status(instanceDir(id), id);
 
 /** Whether a server process is up (starting, running or stopping). */
 export async function isRunning(id: number) {
@@ -26,27 +174,24 @@ export async function isRunning(id: number) {
 
 /** Types a line into the server's console. False when there is no runner to receive it. */
 export const sendLine = (id: number, line: string) =>
-	runner.send(instanceDir(id), id, { type: 'stdin', line });
+	transport.send(instanceDir(id), id, { type: 'stdin', line });
 
-export const stop = (id: number) => runner.send(instanceDir(id), id, { type: 'stop' });
+export const stop = (id: number) => transport.send(instanceDir(id), id, { type: 'stop' });
 
-export const kill = (id: number) => runner.send(instanceDir(id), id, { type: 'kill' });
+export const kill = (id: number) => transport.send(instanceDir(id), id, { type: 'kill' });
 
 /** Streams the console and status; null when no runner is listening. */
 export const subscribe = (id: number, resume: { after?: number; run?: number } = {}) =>
-	runner.subscribe(instanceDir(id), id, resume);
-
-/** How long to wait for a server to stop; adjustable so tests need not wait. */
-export const stopTiming = { timeoutMs: 3 * 60_000, pollMs: 500 };
+	transport.subscribe(instanceDir(id), id, resume);
 
 /** Resolves true once the server has exited, false if it still runs after the timeout. */
 export async function waitForExit(id: number) {
-	const deadline = Date.now() + stopTiming.timeoutMs;
+	const deadline = Date.now() + timing.stopTimeoutMs;
 	for (;;) {
 		const live = await status(id);
 		if (!live || live.state === 'exited') return true;
 		if (Date.now() >= deadline) return false;
-		await Bun.sleep(stopTiming.pollMs);
+		await Bun.sleep(timing.stopPollMs);
 	}
 }
 
@@ -90,9 +235,6 @@ export async function rcon(id: number, command: string, timeoutMs?: number) {
 		throw new LiveServerError(rconProblem(e), 'rcon');
 	}
 }
-
-/** How long to wait on the server while pausing saves; adjustable so tests need not wait. */
-export const saveTiming = { quietMs: 300, saveOffMs: 15_000, saveAllMs: 120_000 };
 
 /** Whether the line is the server confirming something (it logs after "[Server thread/INFO]: "). */
 const SAVE_OFF_DONE = /Automatic saving is now disabled|Saving is already turned off/;
@@ -148,13 +290,13 @@ export async function withWorldSaved<T>(id: number, work: () => Promise<T>) {
 	const log = new LogWatcher(sub);
 	try {
 		// the replayed history can hold old confirmations; only what follows the commands counts
-		await log.settle(saveTiming.quietMs);
+		await log.settle(timing.saveQuietMs);
 		await sendLine(id, 'save-off');
 		try {
-			if (!(await log.until(SAVE_OFF_DONE, saveTiming.saveOffMs)))
+			if (!(await log.until(SAVE_OFF_DONE, timing.saveOffMs)))
 				throw new Error('The server did not confirm it paused saving');
 			await sendLine(id, 'save-all flush');
-			if (!(await log.until(SAVE_ALL_DONE, saveTiming.saveAllMs)))
+			if (!(await log.until(SAVE_ALL_DONE, timing.saveAllMs)))
 				throw new Error('The server did not finish saving the world');
 			return await work();
 		} finally {

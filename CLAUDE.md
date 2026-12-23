@@ -10,7 +10,7 @@ Self-hosted panel for running Minecraft servers. What it does, feature by featur
 ## Conventions
 
 - Remote functions (`query`, `form`, `command`), not form actions or endpoints. Anything live goes through `src/lib/realtime/`, never `query.live`: each of its streams holds one of the browser's 6 connections per site, shared by every tab. Every remote export starts with a guard from `server/auth.ts`.
-- Reach a running server only through `server/live-server.ts`, never `runner-client.ts`.
+- Reach a running server only through `server/live-server.ts` (it owns the runner socket adapter behind an injectable runner port for `#test/fake-runner.js`).
 - Anything that writes to a server folder calls `assertWritable` first.
 - Decide an instance's origin with `instance-origin.ts`, never by reading `packProjectId` / `fromPackId`.
 - UI: shadcn-svelte components first (`bunx shadcn-svelte@latest add <name> -y -o`). Forms use the kit in `src/lib/components/form/`.

@@ -11,12 +11,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { db } from '#lib/server/db/index.js';
 import { installedMods, instances } from '#lib/server/db/schema.js';
 import { zipStream, type ZipSource } from '#lib/server/zip.js';
-import { runner } from '#test/fake-runner.js';
+import { useFakeRunner, type FakeRunner } from '#test/fake-runner.js';
 import { makeInstance } from '#test/instance.js';
 
 import type { LoadedPack } from './modpacks';
@@ -47,11 +47,6 @@ vi.mock('./pack-transfer', async (original) => ({
 	...(await original<typeof import('./pack-transfer')>()),
 	loadLocalPack: async (packId: number) => fake.builder.get(packId)!.loaded
 }));
-
-vi.mock(
-	'#lib/server/runner-client.js',
-	async () => (await import('#test/fake-runner.js')).fakeRunnerClient
-);
 
 vi.mock('#lib/server/java.js', async (original) => ({
 	...(await original<typeof import('#lib/server/java.js')>()),
@@ -200,6 +195,7 @@ async function makePack(spec: PackSpec): Promise<LoadedPack> {
 	return pack;
 }
 
+let runner: FakeRunner;
 let id: number;
 let root: string;
 const put = (rel: string, content: string) => {
@@ -244,7 +240,7 @@ const run = async (
 };
 
 beforeEach(() => {
-	runner.running = false;
+	runner = useFakeRunner();
 	Object.assign(fake, {
 		failUrl: null,
 		installs: []
@@ -265,6 +261,10 @@ beforeEach(() => {
 		.where(eq(instances.id, id))
 		.run();
 	put('world/level.dat', 'level');
+});
+
+afterEach(() => {
+	runner.restore();
 });
 
 describe('updating the files', () => {
