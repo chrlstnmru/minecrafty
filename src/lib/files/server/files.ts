@@ -276,9 +276,16 @@ export async function uploadFiles(
 ) {
 	for (const item of items) assertMayWriteCode(actor, item.path);
 	await run(instanceId, 'write', async (_, { progress }) => {
+		for (const { file, path } of items) {
+			if (file.size > SMALL_FILE_BYTES * 2)
+				throw new Error(`${file.name} is too large for this route, it should be sent in pieces`);
+			const target = uploadTarget(instanceId, dirRel, path);
+			if (existsSync(target.absolute) && !statSync(target.absolute).isFile())
+				throw new Error(`${target.shown} is a folder`);
+			await assertWorldStopped(instanceId, target.rel, 'uploading into');
+		}
 		for (const [done, { file, path }] of items.entries()) {
 			progress('Uploading files', { done, total: items.length });
-			await assertWorldStopped(instanceId, join(dirRel, path), 'uploading into');
 			await saveUpload(instanceId, dirRel, file, path);
 			onSaved(path);
 		}

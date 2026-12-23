@@ -350,7 +350,7 @@ describe('uploadFiles', () => {
 		expect(readFileSync(join(root, 'config/sub/two.toml'), 'utf8')).toBe('2');
 	});
 
-	it('stops at a world file while the server runs, keeping what already landed', async () => {
+	it('refuses a batch with a world file while the server runs before writing anything', async () => {
 		state.running = true;
 		const saved: string[] = [];
 		await expect(
@@ -365,7 +365,26 @@ describe('uploadFiles', () => {
 				(p) => saved.push(p)
 			)
 		).rejects.toThrow(/Stop the server/);
-		expect(saved).toEqual(['one.txt']);
+		expect(saved).toEqual([]);
+		expect(existsSync(join(root, 'one.txt'))).toBe(false);
+	});
+
+	it('refuses a batch with a protected file before writing anything', async () => {
+		const saved: string[] = [];
+		await expect(
+			F.uploadFiles(
+				owner,
+				id,
+				'',
+				[
+					{ file: file('one.txt'), path: 'one.txt' },
+					{ file: file('server.jar'), path: 'server.jar' }
+				],
+				(p) => saved.push(p)
+			)
+		).rejects.toThrow(/cannot be replaced/);
+		expect(saved).toEqual([]);
+		expect(existsSync(join(root, 'one.txt'))).toBe(false);
 	});
 });
 
