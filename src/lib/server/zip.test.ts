@@ -105,6 +105,17 @@ describe('Zip reader', () => {
 		expect(() => new Zip(zipOf({ eocdCount: 0xffff }))).toThrow(/Zip64/);
 	});
 
+	it('accepts non-Zip64 archives with more than 50,000 entries and refuses writing 65,535', async () => {
+		// central directory is shorter than 50_001 entries so it fails as damaged, NOT "too many entries"
+		expect(() => new Zip(zipOf({ eocdCount: 50_001 }))).toThrow(/damaged/);
+		const tooMany: ZipSource[] = Array.from({ length: 65_535 }, (_, i) => ({
+			kind: 'dir',
+			name: `d${i}`,
+			modified: new Date(0)
+		}));
+		await expect(build(tooMany)).rejects.toThrow(/Too many files/);
+	});
+
 	it('rejects a damaged central directory', () => {
 		const good = zipOf({});
 		const damaged = good.slice();
