@@ -87,6 +87,10 @@
 			? previewPackVersionChange({ id, mcVersion: nextMc })
 			: null
 	);
+	const dropServerPack = $derived(change?.current?.serverPack?.status === 'incompatible');
+	const hasIncompatible = $derived(
+		(change?.current?.incompatible.length ?? 0) > 0 || dropServerPack
+	);
 	let applying = $state(false);
 
 	async function applyChange(dropIncompatible: boolean) {
@@ -202,8 +206,6 @@
 				{:else if change.error}
 					<p class="text-sm text-destructive" role="alert">Could not check that version.</p>
 				{:else if change.current}
-					{@const dropServerPack = change.current.serverPack?.status === 'incompatible'}
-					{@const hasIncompatible = change.current.incompatible.length > 0 || dropServerPack}
 					<div class="grid gap-2 text-sm">
 						<p>
 							{change.current.compatible.length} of {pack.files.length} mods have a version for
