@@ -188,6 +188,25 @@ describe('the file as text', () => {
 		expect(getServerProperties(id).values['level-type']).toBe('minecraft:normal');
 	});
 
+	it('preserves an existing custom select value when saving other edits, while rejecting new invalid options', () => {
+		writeFileSync(file, 'motd=Hi\nlevel-type=minecraft\\:custom\n');
+		expect(saveServerPropertiesText(id, 'motd=Updated\nlevel-type=minecraft\\:custom\n')).toBe(
+			true
+		);
+		expect(getServerProperties(id).values).toEqual({
+			motd: 'Updated',
+			'level-type': 'minecraft:custom'
+		});
+		saveServerProperties(id, { motd: 'Form edit', 'level-type': 'minecraft:custom' });
+		expect(getServerProperties(id).values.motd).toBe('Form edit');
+		expect(() =>
+			saveServerPropertiesText(
+				id,
+				'motd=Updated\nlevel-type=minecraft\\:custom\ndifficulty=brutal\n'
+			)
+		).toThrow(/Line 3 \(difficulty\)/);
+	});
+
 	it('names the line that is wrong and writes nothing', () => {
 		writeFileSync(file, 'motd=Keep\n');
 		expect(() => saveServerPropertiesText(id, 'motd=a\nnot a pair')).toThrow(/^Line 2: write it/);
