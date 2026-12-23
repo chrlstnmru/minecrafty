@@ -42,9 +42,9 @@
 		<Empty.Root class="border">
 			<Empty.Header>
 				<Empty.Title>No packs yet</Empty.Title>
-				<Empty.Description
-					>Build one in the Modpack builder, then it shows up here.</Empty.Description
-				>
+				<Empty.Description>
+					Build one in the Modpack builder, then it shows up here.
+				</Empty.Description>
 			</Empty.Header>
 			<Empty.Content>
 				<Button size="sm" href="/modpacks">Open the Modpack builder</Button>
@@ -62,8 +62,8 @@
 					<div class="grid min-w-0 flex-1 gap-1">
 						<span class="truncate text-sm font-medium">{p.name}</span>
 						<span class="text-xs text-muted-foreground">
-							{p.loader} · Minecraft {p.mcVersion} · {p.files}
-							{p.files === 1 ? 'file' : 'files'} · revision {p.revision}
+							{p.loader} · Minecraft {p.mcVersion} · {p.files} {p.files === 1 ? 'file' : 'files'} ·
+							revision {p.revision}
 						</span>
 					</div>
 				</button>

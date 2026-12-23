@@ -3,7 +3,7 @@
 	generics="
 		// oxlint-disable-next-line typescript/no-explicit-any
 		TSchema extends v.GenericSchema<any, any>,
-		TRemoteForm extends RemoteForm<v.InferInput<TSchema>, unknown>,
+		TRemoteForm extends RemoteForm<v.InferInput<TSchema>, unknown>
 	"
 >
 	import type { RemoteForm } from '$app/server';

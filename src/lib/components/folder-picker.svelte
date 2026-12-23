@@ -82,7 +82,7 @@
 </script>
 
 {#snippet rows(listed: string[], failed = false)}
-	{@const children = shown(listed)}
+	{const children = $derived(shown(listed))}
 	<ul class="grid divide-y">
 		{#if folder}
 			<li>
@@ -158,16 +158,20 @@
 	{/if}
 	<div class="max-h-64 min-h-24 overflow-y-auto rounded-lg border">
 		{#if names instanceof Promise}
-			{#await names}
-				<div class="grid gap-2 p-3">
-					<Skeleton class="h-4 w-40" />
-					<Skeleton class="h-4 w-32" />
-				</div>
-			{:then listed}
-				{@render rows(listed)}
-			{:catch}
-				{@render rows([], true)}
-			{/await}
+			{#key folder}
+				<svelte:boundary>
+					{@render rows(await names)}
+					{#snippet pending()}
+						<div class="grid gap-2 p-3">
+							<Skeleton class="h-4 w-40" />
+							<Skeleton class="h-4 w-32" />
+						</div>
+					{/snippet}
+					{#snippet failed()}
+						{@render rows([], true)}
+					{/snippet}
+				</svelte:boundary>
+			{/key}
 		{:else}
 			{@render rows(names)}
 		{/if}

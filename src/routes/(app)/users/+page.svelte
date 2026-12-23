@@ -184,7 +184,9 @@
 	}
 </script>
 
-<svelte:head><title>Users · Minecrafty</title></svelte:head>
+<svelte:head>
+	<title>Users · Minecrafty</title>
+</svelte:head>
 
 {#snippet srOnly(label: string)}
 	<span class="sr-only">{label}</span>
@@ -193,8 +195,9 @@
 {#snippet userCell(u: Row)}
 	<span class="font-medium">
 		{u.username}
-		{#if u.id === data.user.id}<span class="text-xs font-normal text-muted-foreground">(you)</span
-			>{/if}
+		{#if u.id === data.user.id}
+			<span class="text-xs font-normal text-muted-foreground">(you)</span>
+		{/if}
 		{#if u.role === 'owner'}<Badge class="ms-2">Owner</Badge>{/if}
 	</span>
 {/snippet}
@@ -287,7 +290,7 @@
 
 		<DataTable.SelectionBar {table}>
 			{#snippet children({ rows })}
-				{@const picked = rows.map((r) => r.original)}
+				{const picked = $derived(rows.map((r) => r.original))}
 				{#if canGrant && picked.every((u) => u.canAssign)}
 					<Button size="sm" variant="outline" onclick={() => openGrant(picked)}>Give role</Button>
 				{/if}
@@ -392,7 +395,8 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title>Delete {removing ? who(removing) : ''}?</AlertDialog.Title>
 			<AlertDialog.Description>
-				The {removing && removing.length > 1
+				The
+				{removing && removing.length > 1
 					? 'accounts and their roles are'
 					: 'account and its roles are'}
 				removed. The servers are not touched.

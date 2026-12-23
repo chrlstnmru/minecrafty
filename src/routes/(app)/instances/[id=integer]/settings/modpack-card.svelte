@@ -128,21 +128,22 @@
 				{#if data.source === 'builder'}
 					Made from {data.pack.name}
 					{data.pack.versionNumber}
-					<a class="underline" href="/modpacks/{data.pack.projectId.slice('local:'.length)}/mods"
-						>in the modpack builder</a
-					>.
+					<a class="underline" href="/modpacks/{data.pack.projectId.slice('local:'.length)}/mods">
+						in the modpack builder
+					</a>.
 				{:else}
-					Runs {data.pack.name}
-					{data.pack.versionNumber} from
+					Runs {data.pack.name} {data.pack.versionNumber} from
 					<a
 						class="underline"
 						href="https://modrinth.com/modpack/{data.pack.projectId}"
 						target="_blank"
-						rel="noreferrer">Modrinth</a
-					>.
+						rel="noreferrer"
+					>
+						Modrinth
+					</a>.
 				{/if}
-				Mods and configs the pack changed are updated. Files you changed yourself are left as they are,
-				and so are the world and the mods you added.
+				Mods and configs the pack changed are updated. Files you changed yourself are left as they
+				are, and so are the world and the mods you added.
 			{/if}
 		</Card.Description>
 		{#if newerReleases.length > 0}
@@ -204,7 +205,7 @@
 								'Could not read that version'}
 						</p>
 					{:else if preview?.current}
-						{@const plan = preview.current}
+						{const plan = $derived(preview.current)}
 						<div class="grid gap-2">
 							{#if plan.loaderChange}
 								<Notice tone="warning">
@@ -214,7 +215,14 @@
 									starts.
 								</Notice>
 							{/if}
-							{#if !plan.added.length && !plan.updated.length && !plan.remove.length && !plan.writeConfigs.length && !plan.removeConfigs.length && !plan.loaderChange}
+							{#if
+								!plan.added.length &&
+								!plan.updated.length &&
+								!plan.remove.length &&
+								!plan.writeConfigs.length &&
+								!plan.removeConfigs.length &&
+								!plan.loaderChange
+							}
 								<p class="text-sm text-muted-foreground">Nothing in the files would change.</p>
 							{/if}
 							{@render fileList('Added', plan.added, 'text-success')}

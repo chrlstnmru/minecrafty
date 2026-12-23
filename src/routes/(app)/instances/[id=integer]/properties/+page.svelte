@@ -158,7 +158,7 @@
 </div>
 
 {#snippet control(field: PropertyField)}
-	{@const id = `prop-${field.key}`}
+	{const id = $derived(`prop-${field.key}`)}
 	{#if field.type === 'boolean'}
 		<Field.Field orientation="horizontal">
 			<Checkbox
@@ -203,9 +203,11 @@
 	<SaveBar
 		subject="server.properties"
 		changeCount={changed.length}
-		error={invalid
-			? `Fix ${Object.keys(errors).length} ${Object.keys(errors).length === 1 ? 'value' : 'values'} to save`
-			: undefined}
+		error={
+			invalid
+				? `Fix ${Object.keys(errors).length} ${Object.keys(errors).length === 1 ? 'value' : 'values'} to save`
+				: undefined
+		}
 		{saving}
 		canSave={!invalid}
 		onsave={save}

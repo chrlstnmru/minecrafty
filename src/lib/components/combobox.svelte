@@ -200,9 +200,9 @@
 			{:else}
 				<div class="relative h-(--total) w-full" style="--total: {$virtualizer.getTotalSize()}px">
 					{#each $virtualizer.getVirtualItems() as item (item.key)}
-						{@const row = filtered[item.index]}
+						{const row = $derived(filtered[item.index])}
 						{#if row}
-							{@const selected = row.value === value}
+							{const selected = $derived(row.value === value)}
 							<!-- the search box drives the list (aria-activedescendant), so rows take no keys of their own -->
 							<!-- svelte-ignore a11y_click_events_have_key_events -->
 							<div

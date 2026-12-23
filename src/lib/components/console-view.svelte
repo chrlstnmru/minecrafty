@@ -155,8 +155,6 @@
 			/>
 		</InputGroup.Root>
 
-		<Button type="submit" disabled={disableConsoleInput || !input.trim()}>
-			<SendIcon />Send
-		</Button>
+		<Button type="submit" disabled={disableConsoleInput || !input.trim()}><SendIcon />Send</Button>
 	</form>
 </div>

@@ -631,7 +631,8 @@
 						selectedFolder={target}
 						selectable={(file) => !file.deleted && isEditable(file.path)}
 						unselectableTitle={(file) =>
-							file.deleted ? 'Deleted when you save' : 'Not a text file'}
+							file.deleted ? 'Deleted when you save' : 'Not a text file'
+						}
 						nameClass={(file) => (file.deleted ? 'line-through' : undefined)}
 						dragDisabled={(file) => !!file.deleted}
 						status={(file) =>
@@ -645,11 +646,13 @@
 											? { tone: 'warning', label: 'Unsaved changes' }
 											: file.moved
 												? { tone: 'info', label: `Moved from ${file.original} when you save` }
-												: undefined}
+												: undefined
+						}
 						folderStatus={(folder) =>
 							emptyFolders.includes(folder.path) && !listed.some((f) => under(f.path, folder.path))
 								? { tone: 'info', label: 'Empty folder, not kept in the pack' }
-								: undefined}
+								: undefined
+						}
 						onselect={(file) => {
 							targetDir = parentOf(file.path);
 							drafts.show(file.path);
@@ -685,9 +688,9 @@
 						{/snippet}
 						{#snippet trailing(file)}
 							{#if file.deleted}
-								<span class="ms-auto shrink-0 text-xs text-muted-foreground"
-									>{formatBytes(file.size)}</span
-								>
+								<span class="ms-auto shrink-0 text-xs text-muted-foreground">
+									{formatBytes(file.size)}
+								</span>
 								{#if canWrite}
 									<Button
 										variant="ghost"
@@ -710,7 +713,7 @@
 										<TrashIcon />
 									</Button>
 								{:else}
-									{@const copy = serverCopyOf(file.path)}
+									{const copy = $derived(serverCopyOf(file.path))}
 									{#if copy && listed.some((f) => !f.deleted && f.path === copy)}
 										<Tooltip.Root>
 											<Tooltip.Trigger
@@ -722,9 +725,9 @@
 											<Tooltip.Content>Servers use the copy in server-overrides.</Tooltip.Content>
 										</Tooltip.Root>
 									{/if}
-									<span class="shrink-0 text-xs text-muted-foreground"
-										>{formatBytes(file.size)}</span
-									>
+									<span class="shrink-0 text-xs text-muted-foreground">
+										{formatBytes(file.size)}
+									</span>
 								{/if}
 								{#if canWrite && !file.pending}
 									{#if file.moved}
@@ -796,9 +799,9 @@
 							</Button>
 							<Separator orientation="vertical" />
 						{/if}
-						<Button variant="destructive-ghost" onclick={discardEdits} disabled={!unsaved}
-							>Discard</Button
-						>
+						<Button variant="destructive-ghost" onclick={discardEdits} disabled={!unsaved}>
+							Discard
+						</Button>
 						<Button onclick={save} loading={drafts.saving} disabled={!unsaved}>Save</Button>
 					{/if}
 				</div>

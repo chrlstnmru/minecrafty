@@ -120,7 +120,8 @@
 							title: hit.title,
 							iconUrl: hit.icon_url,
 							author: hit.author
-						})}
+						})
+					}
 				>
 					{#if hit.icon_url}
 						<img src={hit.icon_url} alt="" class="size-10 shrink-0 rounded-md bg-muted" />
@@ -130,8 +131,9 @@
 					<span class="min-w-0 flex-1">
 						<span class="flex min-w-0 items-baseline gap-2">
 							<span class="truncate text-sm font-medium">{hit.title}</span>
-							{#if hit.server_side === 'unsupported'}<Badge variant="warning">Client only</Badge
-								>{/if}
+							{#if hit.server_side === 'unsupported'}
+								<Badge variant="warning">Client only</Badge>
+							{/if}
 							<span class="shrink-0 text-xs text-muted-foreground">
 								{number.format(hit.downloads)} downloads
 							</span>
@@ -152,8 +154,9 @@
 			{/each}
 			{#if results?.current && results.current.hits.length < results.current.total}
 				<div class="py-2">
-					<Button variant="outline" size="sm" onclick={() => (limit += PAGE_SIZE)}>Show more</Button
-					>
+					<Button variant="outline" size="sm" onclick={() => (limit += PAGE_SIZE)}>
+						Show more
+					</Button>
 				</div>
 			{/if}
 		</div>
@@ -223,7 +226,7 @@
 					{:else if preview?.error}
 						<p class="text-destructive" role="alert">Could not read this modpack version.</p>
 					{:else if preview?.current}
-						{@const s = preview.current}
+						{const s = $derived(preview.current)}
 						<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
 							<dt class="text-muted-foreground">Minecraft</dt>
 							<dd>{s.mcVersion}</dd>
@@ -237,8 +240,9 @@
 									<InstanceIcon loader={s.loader} class="size-3.5 bg-transparent p-0" />
 									{s.loader}
 								</Badge>
-								{#if s.loaderVersion}<span class="text-muted-foreground">{s.loaderVersion}</span
-									>{/if}
+								{#if s.loaderVersion}
+									<span class="text-muted-foreground">{s.loaderVersion}</span>
+								{/if}
 							</dd>
 							<dt class="text-muted-foreground">Downloads</dt>
 							<dd>

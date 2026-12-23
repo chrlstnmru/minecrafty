@@ -98,11 +98,9 @@
 </script>
 
 <svelte:head>
-	<title
-		>{[tab && labelOf(tab), instance?.name ?? 'Instance', 'Minecrafty']
-			.filter(Boolean)
-			.join(' · ')}</title
-	>
+	<title>
+		{[tab && labelOf(tab), instance?.name ?? 'Instance', 'Minecrafty'].filter(Boolean).join(' · ')}
+	</title>
 </svelte:head>
 
 <div class="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:p-6">
@@ -119,9 +117,11 @@
 		<div class="min-w-0 flex-1">
 			<PageHeader
 				title={instance?.name ?? ''}
-				description={instance
-					? `${instance.loader} ${instance.mcVersion} · port ${instance.port}${usage ? ` · ${usage}` : ''}`
-					: undefined}
+				description={
+					instance
+						? `${instance.loader} ${instance.mcVersion} · port ${instance.port}${usage ? ` · ${usage}` : ''}`
+						: undefined
+				}
 			>
 				{#snippet badge()}<StatusPill state={status} />{/snippet}
 				{#snippet actions()}
@@ -206,13 +206,15 @@
 			{#snippet child({ props })}
 				<Button
 					{...props}
-					class={a.tone === 'success'
-						? 'text-success'
-						: a.tone === 'warning'
-							? 'text-warning'
-							: a.tone === 'danger'
-								? 'text-danger'
-								: undefined}
+					class={
+						a.tone === 'success'
+							? 'text-success'
+							: a.tone === 'warning'
+								? 'text-warning'
+								: a.tone === 'danger'
+									? 'text-danger'
+									: undefined
+					}
 					variant="outline"
 					size="icon"
 					aria-label={a.label}

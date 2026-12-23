@@ -96,8 +96,8 @@
 					{#each table.getHeaderGroups() as group (group.id)}
 						<Table.Row class="hover:bg-transparent">
 							{#each group.headers as header (header.id)}
-								{@const meta = header.column.columnDef.meta}
-								{@const sorted = header.column.getIsSorted()}
+								{const meta = $derived(header.column.columnDef.meta)}
+								{const sorted = $derived(header.column.getIsSorted())}
 								<Table.Head
 									colspan={header.colSpan}
 									aria-sort={sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : undefined}

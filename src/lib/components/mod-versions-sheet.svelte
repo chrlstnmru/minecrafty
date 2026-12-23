@@ -108,9 +108,9 @@
 						<Empty.Header>
 							<Empty.Media variant="icon"><PackageOffIcon /></Empty.Media>
 							<Empty.Title>No compatible versions</Empty.Title>
-							<Empty.Description
-								>Nothing here runs on this server's loader and Minecraft version.</Empty.Description
-							>
+							<Empty.Description>
+								Nothing here runs on this server's loader and Minecraft version.
+							</Empty.Description>
 						</Empty.Header>
 					</Empty.Root>
 				{/if}

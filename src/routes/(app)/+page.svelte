@@ -183,15 +183,13 @@
 					{...props}
 					variant="ghost"
 					size="icon"
-					class={tone === 'success'
-						? 'text-success'
-						: tone === 'warning'
-							? 'text-warning'
-							: undefined}
+					class={
+						tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : undefined
+					}
 					aria-label={label}
 					onClickPromise={run}
 				>
-					{@const Icon = icon}
+					{const Icon = $derived(icon)}
 					<Icon />
 				</Button>
 			{/snippet}
@@ -200,7 +198,9 @@
 	</Tooltip.Root>
 {/snippet}
 
-<svelte:head><title>Dashboard · Minecrafty</title></svelte:head>
+<svelte:head>
+	<title>Dashboard · Minecrafty</title>
+</svelte:head>
 
 <div class="flex flex-col gap-4 p-4 lg:p-6">
 	<PageHeader title="Dashboard" description="How the host and your servers are doing right now." />
@@ -211,9 +211,11 @@
 				title="CPU"
 				loading={!stats}
 				value={stats?.host.cpu != null ? formatPercent(stats.host.cpu) : '–'}
-				hint={stats
-					? `${stats.host.cores} cores · host up ${formatDuration(stats.host.uptime * 1000)}`
-					: undefined}
+				hint={
+					stats
+						? `${stats.host.cores} cores · host up ${formatDuration(stats.host.uptime * 1000)}`
+						: undefined
+				}
 			>
 				<Sparkline values={stats?.history.cpu ?? []} class="text-info" />
 			</StatCard>
@@ -237,9 +239,11 @@
 				title="Storage"
 				loading={!stats}
 				value={stats ? `${formatBytes(diskUsed)} used` : '–'}
-				hint={stats
-					? `${formatBytes(stats.storage.free)} free · servers ${formatBytes(stats.storage.instances)} · backups ${formatBytes(stats.storage.backups)}`
-					: undefined}
+				hint={
+					stats
+						? `${formatBytes(stats.storage.free)} free · servers ${formatBytes(stats.storage.instances)} · backups ${formatBytes(stats.storage.backups)}`
+						: undefined
+				}
 			>
 				<Progress value={diskShare} max={100} aria-label="Storage used" />
 			</StatCard>
@@ -248,39 +252,47 @@
 		<StatCard
 			title="Servers"
 			value="{running.length} of {rows.length} running"
-			hint={problems.length
-				? `${problems.filter((r) => r.shown === 'installing').length} installing · ${problems.filter((r) => r.shown === 'failed').length} failed`
-				: 'Nothing installing or failed'}
+			hint={
+				problems.length
+					? `${problems.filter((r) => r.shown === 'installing').length} installing · ${problems.filter((r) => r.shown === 'failed').length} failed`
+					: 'Nothing installing or failed'
+			}
 		/>
 
 		<StatCard
 			title="Players online"
 			value={String(playersOnline)}
-			hint={running.length
-				? `Across ${running.length} running ${running.length === 1 ? 'server' : 'servers'}`
-				: 'No server is running'}
+			hint={
+				running.length
+					? `Across ${running.length} running ${running.length === 1 ? 'server' : 'servers'}`
+					: 'No server is running'
+			}
 		/>
 
 		<StatCard
 			title="Maintenance"
-			value={overview.current?.nextTask
-				? `Next task in ${formatDuration(overview.current.nextTask.at - Date.now())}`
-				: 'No task scheduled'}
-			hint={overview.current
-				? [
-						overview.current.nextTask
-							? `${overview.current.nextTask.name} on ${overview.current.nextTask.instanceName}`
-							: null,
-						overview.current.lastBackup
-							? `last backup ${at.format(overview.current.lastBackup.at)}`
-							: 'no backups yet',
-						overview.current.withoutBackup && overview.current.lastBackup
-							? `${overview.current.withoutBackup} without one`
-							: null
-					]
-						.filter(Boolean)
-						.join(' · ')
-				: undefined}
+			value={
+				overview.current?.nextTask
+					? `Next task in ${formatDuration(overview.current.nextTask.at - Date.now())}`
+					: 'No task scheduled'
+			}
+			hint={
+				overview.current
+					? [
+							overview.current.nextTask
+								? `${overview.current.nextTask.name} on ${overview.current.nextTask.instanceName}`
+								: null,
+							overview.current.lastBackup
+								? `last backup ${at.format(overview.current.lastBackup.at)}`
+								: 'no backups yet',
+							overview.current.withoutBackup && overview.current.lastBackup
+								? `${overview.current.withoutBackup} without one`
+								: null
+						]
+							.filter(Boolean)
+							.join(' · ')
+					: undefined
+			}
 		/>
 	</div>
 
@@ -328,24 +340,24 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<Table.Head class="ps-6" aria-sort={ariaSort('name')}
-								>{@render sortable('name', 'Server')}</Table.Head
-							>
-							<Table.Head aria-sort={ariaSort('status')}
-								>{@render sortable('status', 'Status')}</Table.Head
-							>
-							<Table.Head class="text-end" aria-sort={ariaSort('cpu')}
-								>{@render sortable('cpu', 'CPU')}</Table.Head
-							>
-							<Table.Head class="text-end" aria-sort={ariaSort('rss')}
-								>{@render sortable('rss', 'Memory')}</Table.Head
-							>
-							<Table.Head class="text-end" aria-sort={ariaSort('disk')}
-								>{@render sortable('disk', 'Disk')}</Table.Head
-							>
-							<Table.Head class="text-end" aria-sort={ariaSort('players')}
-								>{@render sortable('players', 'Players')}</Table.Head
-							>
+							<Table.Head class="ps-6" aria-sort={ariaSort('name')}>
+								{@render sortable('name', 'Server')}
+							</Table.Head>
+							<Table.Head aria-sort={ariaSort('status')}>
+								{@render sortable('status', 'Status')}
+							</Table.Head>
+							<Table.Head class="text-end" aria-sort={ariaSort('cpu')}>
+								{@render sortable('cpu', 'CPU')}
+							</Table.Head>
+							<Table.Head class="text-end" aria-sort={ariaSort('rss')}>
+								{@render sortable('rss', 'Memory')}
+							</Table.Head>
+							<Table.Head class="text-end" aria-sort={ariaSort('disk')}>
+								{@render sortable('disk', 'Disk')}
+							</Table.Head>
+							<Table.Head class="text-end" aria-sort={ariaSort('players')}>
+								{@render sortable('players', 'Players')}
+							</Table.Head>
 							<Table.Head class="pe-6 text-end"><span class="sr-only">Actions</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
@@ -370,15 +382,15 @@
 									</a>
 								</Table.Cell>
 								<Table.Cell><StatusPill state={row.shown} /></Table.Cell>
-								<Table.Cell class="text-end tabular-nums"
-									>{row.cpu !== null ? formatPercent(row.cpu) : '–'}</Table.Cell
-								>
-								<Table.Cell class="text-end tabular-nums"
-									>{row.rss !== null ? formatBytes(row.rss) : '–'}</Table.Cell
-								>
-								<Table.Cell class="text-end tabular-nums"
-									>{row.disk !== null ? formatBytes(row.disk) : '–'}</Table.Cell
-								>
+								<Table.Cell class="text-end tabular-nums">
+									{row.cpu !== null ? formatPercent(row.cpu) : '–'}
+								</Table.Cell>
+								<Table.Cell class="text-end tabular-nums">
+									{row.rss !== null ? formatBytes(row.rss) : '–'}
+								</Table.Cell>
+								<Table.Cell class="text-end tabular-nums">
+									{row.disk !== null ? formatBytes(row.disk) : '–'}
+								</Table.Cell>
 								<Table.Cell class="text-end tabular-nums">
 									{row.players !== null
 										? `${row.players}${row.maxPlayers ? ` / ${row.maxPlayers}` : ''}`

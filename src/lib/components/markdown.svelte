@@ -18,7 +18,7 @@
 
 {#snippet inline(list: Token[] | undefined)}
 	{#each list ?? [] as token, i (i)}
-		{@const t = token as MarkedToken}
+		{const t = $derived(token as MarkedToken)}
 		{#if t.type === 'strong'}
 			<strong class="font-semibold text-foreground">{@render inline(t.tokens)}</strong>
 		{:else if t.type === 'em'}
@@ -38,15 +38,16 @@
 				class="me-1.5 align-middle"
 			/>
 		{:else if t.type === 'link'}
-			{@const href = safeHref(t.href)}
+			{const href = $derived(safeHref(t.href))}
 			{#if href}
 				<a
 					{href}
 					target="_blank"
 					rel="noreferrer"
 					class="[overflow-wrap:anywhere] text-foreground underline underline-offset-4"
-					>{@render inline(t.tokens)}</a
 				>
+					{@render inline(t.tokens)}
+				</a>
 			{:else}
 				{@render inline(t.tokens)}
 			{/if}
@@ -62,7 +63,7 @@
 
 {#snippet block(list: Token[])}
 	{#each list as token, i (i)}
-		{@const t = token as MarkedToken}
+		{const t = $derived(token as MarkedToken)}
 		{#if t.type === 'heading'}
 			<p class="font-semibold text-foreground" role="heading" aria-level={Math.min(t.depth + 3, 6)}>
 				{@render inline(t.tokens)}

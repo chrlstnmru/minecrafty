@@ -216,9 +216,11 @@
 							<div class="grid gap-1 rounded-lg border border-warning/40 p-3">
 								<p class="font-medium">No version for {nextMc}:</p>
 								<ul class="list-inside list-disc text-muted-foreground">
-									{#each change.current.incompatible as mod (mod.id)}<li>
+									{#each change.current.incompatible as mod (mod.id)}
+										<li>
 											{mod.title}
-										</li>{/each}
+										</li>
+									{/each}
 								</ul>
 							</div>
 						{/if}
@@ -229,9 +231,9 @@
 								Remove those and change
 							</Button>
 						{:else}
-							<Button loading={applying} onclick={() => applyChange(false)}
-								>Change to {nextMc}</Button
-							>
+							<Button loading={applying} onclick={() => applyChange(false)}>
+								Change to {nextMc}
+							</Button>
 						{/if}
 						<Button variant="ghost" onclick={() => (nextMc = '')}>Cancel</Button>
 					</div>
@@ -244,8 +246,8 @@
 		<Card.Header>
 			<Card.Title>Loader version</Card.Title>
 			<Card.Description>
-				The {pack.loader} build servers made from this pack install. Changing the Minecraft version moves
-				it to that version's newest build.
+				The {pack.loader} build servers made from this pack install. Changing the Minecraft version
+				moves it to that version's newest build.
 			</Card.Description>
 		</Card.Header>
 		<Card.Content class="grid max-w-xl gap-4">
@@ -270,9 +272,9 @@
 	<Card.Root>
 		<Card.Header>
 			<Card.Title>Delete pack</Card.Title>
-			<Card.Description
-				>Removes the pack and its config files. Servers made from it are not touched.</Card.Description
-			>
+			<Card.Description>
+				Removes the pack and its config files. Servers made from it are not touched.
+			</Card.Description>
 		</Card.Header>
 		<Card.Footer>
 			<Button variant="destructive-ghost" onclick={() => (deleting = true)}>Delete pack</Button>

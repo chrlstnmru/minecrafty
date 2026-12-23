@@ -75,7 +75,9 @@
 	);
 </script>
 
-<svelte:head><title>Settings · Minecrafty</title></svelte:head>
+<svelte:head>
+	<title>Settings · Minecrafty</title>
+</svelte:head>
 
 <div class="flex flex-col gap-4 p-4 lg:p-6">
 	<PageHeader title="Settings" description="What only the owner looks after." />
@@ -128,10 +130,13 @@
 								class="underline underline-offset-4"
 								href={upd.latest.url}
 								target="_blank"
-								rel="noreferrer">{upd.latest.version}</a
+								rel="noreferrer"
 							>
-							{#if upd.latest.prerelease}<Badge variant="warning" class="ms-2">Pre-release</Badge
-								>{/if}
+								{upd.latest.version}
+							</a>
+							{#if upd.latest.prerelease}
+								<Badge variant="warning" class="ms-2">Pre-release</Badge>
+							{/if}
 							{#if upd.available}<Badge class="ms-2">New</Badge>{/if}
 						{:else if upd.checkedAt}
 							none published yet
@@ -142,11 +147,15 @@
 					<dt class="text-muted-foreground">Last checked</dt>
 					<dd>
 						{upd.checkedAt ? when(upd.checkedAt) : 'not yet'}
-						{#if upd.error}<span class="text-destructive"> · {upd.error}</span>{/if}
+						{#if upd.error}<span class="text-destructive">· {upd.error}</span>{/if}
 					</dd>
 				</dl>
 
-				{#if !updating && upd.status?.state === 'failed' && upd.status.version === upd.available?.version}
+				{#if
+					!updating &&
+					upd.status?.state === 'failed' &&
+					upd.status.version === upd.available?.version
+				}
 					<p class="text-sm text-destructive" role="alert">
 						The last try at {upd.status.version} failed: {upd.status.message}
 					</p>
@@ -159,9 +168,9 @@
 				{:else if upd.available}
 					{#if upd.available.notes}
 						<details class="rounded-md border p-3 text-sm">
-							<summary class="cursor-pointer font-medium"
-								>What is new in {upd.available.version}</summary
-							>
+							<summary class="cursor-pointer font-medium">
+								What is new in {upd.available.version}
+							</summary>
 							<Markdown source={upd.available.notes} class="mt-2 text-muted-foreground" />
 						</details>
 					{/if}
@@ -177,9 +186,9 @@
 								This install cannot update itself from here. Run this on the server as root (on
 								Windows, run the install script again from an elevated PowerShell):
 							</p>
-							<code class="rounded-md bg-muted px-3 py-2 font-mono text-xs break-all"
-								>{command}</code
-							>
+							<code class="rounded-md bg-muted px-3 py-2 font-mono text-xs break-all">
+								{command}
+							</code>
 						</div>
 					{/if}
 				{/if}

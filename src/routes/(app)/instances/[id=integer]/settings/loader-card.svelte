@@ -184,8 +184,8 @@
 
 				{#if kind === 'upgrade'}
 					<Notice tone="warning">
-						The world is upgraded to {target} the first time the server starts, and an older version cannot
-						open it afterwards.
+						The world is upgraded to {target} the first time the server starts, and an older version
+						cannot open it afterwards.
 					</Notice>
 				{:else if kind === 'downgrade'}
 					<Notice tone="danger">

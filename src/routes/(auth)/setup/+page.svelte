@@ -9,7 +9,9 @@
 	const { _code, username, _password, _confirm } = setup.fields;
 </script>
 
-<svelte:head><title>Setup · Minecrafty</title></svelte:head>
+<svelte:head>
+	<title>Setup · Minecrafty</title>
+</svelte:head>
 
 <Card.Root>
 	<Card.Header>

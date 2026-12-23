@@ -181,7 +181,9 @@
 	});
 </script>
 
-<svelte:head><title>Roles · Minecrafty</title></svelte:head>
+<svelte:head>
+	<title>Roles · Minecrafty</title>
+</svelte:head>
 
 {#snippet listPane(flush: boolean)}
 	<div class={['flex flex-col', !flush && 'gap-2']}>
@@ -215,8 +217,9 @@
 		<Empty.Root class="border bg-card p-8">
 			<Empty.Header>
 				<Empty.Title>No roles yet</Empty.Title>
-				<Empty.Description>Create a role, then choose what people with it can do.</Empty.Description
-				>
+				<Empty.Description>
+					Create a role, then choose what people with it can do.
+				</Empty.Description>
 			</Empty.Header>
 			{#if access.canWrite}
 				<Empty.Content>
@@ -294,9 +297,9 @@
 			{#snippet children({ pending })}
 				<Dialog.Header>
 					<Dialog.Title>New role</Dialog.Title>
-					<Dialog.Description
-						>It starts at the bottom of the list with no permissions.</Dialog.Description
-					>
+					<Dialog.Description>
+						It starts at the bottom of the list with no permissions.
+					</Dialog.Description>
 				</Dialog.Header>
 				<Form.Input
 					field={addRole.fields.name}

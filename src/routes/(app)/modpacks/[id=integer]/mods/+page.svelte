@@ -89,12 +89,14 @@
 					<ModList
 						{items}
 						noun="mod"
-						onVersions={canWrite
-							? (item) => {
-									picker = item;
-									pickerOpen = true;
-								}
-							: undefined}
+						onVersions={
+							canWrite
+								? (item) => {
+										picker = item;
+										pickerOpen = true;
+									}
+								: undefined
+						}
 						onRemove={canWrite ? remove : undefined}
 						onBrowse={canWrite ? () => (view.current = 'browse') : undefined}
 					/>

@@ -154,7 +154,7 @@
 
 		<Tabs.Content value="permissions" class="pt-2 pb-2">
 			{#each sections as section, index (section.group)}
-				{@const headingId = `section-${role.id}-${section.group}`}
+				{const headingId = $derived(`section-${role.id}-${section.group}`)}
 				<section aria-labelledby={headingId} class={['px-2 pt-3', index > 0 && 'mt-1 border-t']}>
 					<div class="flex items-baseline justify-between gap-3 px-3 pb-1">
 						<h3 id={headingId} class="text-sm font-semibold">{section.group}</h3>
@@ -169,10 +169,10 @@
 					</p>
 					<ul class="flex flex-col">
 						{#each section.items as permission (permission)}
-							{@const info = registry[permission]}
-							{@const source = includedBy[permission]}
-							{@const ownerOnly = info.ownerOnlyGrant && !isOwner}
-							{@const id = `permission-${role.id}-${permission}`}
+							{const info = $derived(registry[permission])}
+							{const source = $derived(includedBy[permission])}
+							{const ownerOnly = $derived(info.ownerOnlyGrant && !isOwner)}
+							{const id = $derived(`permission-${role.id}-${permission}`)}
 							<li>
 								<Field.Field
 									orientation="horizontal"

@@ -20,5 +20,7 @@ export default {
 	entry: ['src/params.ts'],
 	project: ['src/**/*.{ts,svelte,css}', 'runner/**/*.ts'],
 	ignore: ['src/lib/components/ui/**'],
+	// loaded dynamically by `svelte-check --tsgo`
+	ignoreDependencies: ['@typescript/native'],
 	compilers: { svelte: svelteSource }
 } satisfies KnipConfig;
