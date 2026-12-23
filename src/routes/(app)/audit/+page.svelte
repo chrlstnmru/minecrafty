@@ -6,7 +6,9 @@
 	const log = panelAudit();
 </script>
 
-<svelte:head><title>Audit log · Minecrafty</title></svelte:head>
+<svelte:head>
+	<title>Audit log · Minecrafty</title>
+</svelte:head>
 
 <div class="flex flex-col gap-4 p-4 lg:p-6">
 	<PageHeader

@@ -11,7 +11,7 @@
 </script>
 
 {#each row.getVisibleCells() as cell (cell.id)}
-	{@const meta = cell.column.columnDef.meta}
+	{const meta = $derived(cell.column.columnDef.meta)}
 	<Table.Cell
 		data-column-id={cell.column.id}
 		class={[meta?.align === 'end' && 'text-right', meta?.class]}

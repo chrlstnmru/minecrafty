@@ -445,7 +445,7 @@
 						{/if}
 					</Breadcrumb.Item>
 					{#each crumbs as crumb, i (i)}
-						{@const to = crumbs.slice(0, i + 1).join('/')}
+						{const to = $derived(crumbs.slice(0, i + 1).join('/'))}
 						<Breadcrumb.Separator />
 						<Breadcrumb.Item class="min-w-0">
 							{#if i < crumbs.length - 1}
@@ -513,10 +513,10 @@
 			</Table.Header>
 			<Table.Body>
 				{#each rows as row (row.id)}
-					{@const entry = row.original}
-					{@const to = join(entry.name)}
-					{@const editable = entry.kind === 'file' && isEditable(entry.name)}
-					{@const droppable = entry.kind === 'dir' && !blocked(entry)}
+					{const entry = $derived(row.original)}
+					{const to = $derived(join(entry.name))}
+					{const editable = $derived(entry.kind === 'file' && isEditable(entry.name))}
+					{const droppable = $derived(entry.kind === 'dir' && !blocked(entry))}
 					<Table.Row
 						data-state={row.getIsSelected() ? 'selected' : undefined}
 						draggable={!blocked(entry)}
@@ -555,9 +555,9 @@
 											: 'bg-warning'}"
 										title={to === drafts.failedPath ? 'Stopped the save' : 'Unsaved changes'}
 									></span>
-									<span class="sr-only"
-										>{to === drafts.failedPath ? 'Stopped the save' : 'Unsaved changes'}</span
-									>
+									<span class="sr-only">
+										{to === drafts.failedPath ? 'Stopped the save' : 'Unsaved changes'}
+									</span>
 								{/if}
 								{#if entry.kind === 'link'}
 									<span class="text-xs text-muted-foreground">(link)</span>
@@ -645,9 +645,9 @@
 									<Empty.Header>
 										<Empty.Media variant="icon"><FolderOpenIcon /></Empty.Media>
 										<Empty.Title>This folder is empty</Empty.Title>
-										<Empty.Description
-											>Upload files or create a new file or folder.</Empty.Description
-										>
+										<Empty.Description>
+											Upload files or create a new file or folder.
+										</Empty.Description>
 									</Empty.Header>
 								</Empty.Root>
 							</Table.Cell>
@@ -715,9 +715,9 @@
 			<AlertDialog.Description>
 				Folders are deleted with everything in them. This cannot be undone.
 				{#if chosenUnsaved.length}
-					Your unsaved edits to {chosenUnsaved.length === 1
-						? 'one of them'
-						: `${chosenUnsaved.length} of them`} are lost too.
+					Your unsaved edits to
+					{chosenUnsaved.length === 1 ? 'one of them' : `${chosenUnsaved.length} of them`} are lost
+					too.
 				{/if}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
@@ -781,9 +781,13 @@
 				>
 					Discard
 				</Button>
-				<Button onclick={save} loading={drafts.saving} disabled={!editing || !drafts.dirty(editing)}
-					>Save</Button
+				<Button
+					onclick={save}
+					loading={drafts.saving}
+					disabled={!editing || !drafts.dirty(editing)}
 				>
+					Save
+				</Button>
 			</div>
 		</div>
 	</Sheet.Content>

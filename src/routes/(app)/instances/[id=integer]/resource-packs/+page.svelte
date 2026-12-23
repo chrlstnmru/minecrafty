@@ -140,8 +140,9 @@
 								/>
 								<Form.Errors form={setPackOptions} />
 								<div>
-									<Button type="submit" variant="outline" loading={pending > 0}>Save options</Button
-									>
+									<Button type="submit" variant="outline" loading={pending > 0}>
+										Save options
+									</Button>
 								</div>
 							</Field.Group>
 						{/snippet}

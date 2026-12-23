@@ -352,8 +352,9 @@
 							<p class="text-xs text-destructive" role="alert">{preview.current.error}</p>
 						{:else}
 							<p class="text-xs text-muted-foreground">
-								Next: {preview.current.next.map((t) => when.format(new Date(t))).join(' · ')}
-								({preview.current.timezone})
+								Next: {preview.current.next.map((t) => when.format(new Date(t))).join(' · ')} ({
+									preview.current.timezone
+								})
 							</p>
 						{/if}
 					{/if}

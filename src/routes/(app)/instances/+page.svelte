@@ -110,7 +110,9 @@
 	}
 </script>
 
-<svelte:head><title>Instances · Minecrafty</title></svelte:head>
+<svelte:head>
+	<title>Instances · Minecrafty</title>
+</svelte:head>
 
 <div class="flex flex-col gap-4 p-4 lg:p-6">
 	<PageHeader title="Instances" description="Create and manage your Minecraft servers.">
@@ -142,12 +144,12 @@
 
 	<div class="grid gap-4 @3xl/main:grid-cols-2 @5xl/main:grid-cols-3">
 		{#each instances ?? [] as inst (inst.id)}
-			{@const settled = settling.has(inst.id) && inst.installState === 'ready'}
-			{@const installing = inst.installState === 'installing' || settled}
-			{@const failed = inst.installState === 'failed'}
-			{@const active = inst.state === 'running' || inst.state === 'stopping'}
-			{@const progress = installing ? (jobs.current?.[inst.id] ?? inst.progress) : null}
-			{@const writing = installing ? null : (jobs.current?.[inst.id] ?? inst.progress)}
+			{const settled = $derived(settling.has(inst.id) && inst.installState === 'ready')}
+			{const installing = $derived(inst.installState === 'installing' || settled)}
+			{const failed = $derived(inst.installState === 'failed')}
+			{const active = $derived(inst.state === 'running' || inst.state === 'stopping')}
+			{const progress = $derived(installing ? (jobs.current?.[inst.id] ?? inst.progress) : null)}
+			{const writing = $derived(installing ? null : (jobs.current?.[inst.id] ?? inst.progress))}
 			<Card.Root>
 				<Card.Header>
 					<div class="flex min-w-0 items-center gap-3">
@@ -207,9 +209,9 @@
 							/>
 						</div>
 					{:else}
-						{@const control = inst.permissions.includes('control')}
-						{@const killable = !failed && active}
-						{@const removable = failed || !active}
+						{const control = $derived(inst.permissions.includes('control'))}
+						{const killable = $derived(!failed && active)}
+						{const removable = $derived(failed || !active)}
 						{#if failed}
 							{#if canRetryInstall(inst) && inst.permissions.includes('settings')}
 								<Button size="sm" onClickPromise={() => run(retryInstall, inst.id)}>

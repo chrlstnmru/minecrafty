@@ -332,14 +332,14 @@
 			<div class="flex flex-wrap items-center justify-between gap-2 border-b p-2 ps-3">
 				<span class="text-sm">
 					<span class="font-medium">{waiting.length} to upload</span>
-					<span class="text-muted-foreground"> · {size(totalBytes)}</span>
+					<span class="text-muted-foreground">· {size(totalBytes)}</span>
 				</span>
 				<span class="flex flex-wrap gap-2">{@render pickers(true)}</span>
 			</div>
 			<div class="grid max-h-56 gap-1.5 overflow-y-auto p-2">
 				{#each queue.slice(0, SHOWN) as item (item.path)}
-					{@const current = status[item.path] ?? { state: 'idle' }}
-					{@const Icon = iconFor(item.path)}
+					{const current = $derived(status[item.path] ?? { state: 'idle' })}
+					{const Icon = $derived(iconFor(item.path))}
 					<Attachment.Root state={current.state} size="sm" class="w-full">
 						<Attachment.Media variant={previews[item.path] ? 'image' : 'icon'}>
 							{#if previews[item.path]}
@@ -399,9 +399,8 @@
 			/>
 			<p class="text-xs text-muted-foreground">
 				Uploading {progress.files} of {progress.totalFiles}
-				{progress.totalFiles === 1 ? 'file' : 'files'} · {size(progress.bytes)} of {size(
-					progress.totalBytes
-				)}
+				{progress.totalFiles === 1 ? 'file' : 'files'} · {size(progress.bytes)} of
+				{size(progress.totalBytes)}
 			</p>
 		</div>
 	{/if}

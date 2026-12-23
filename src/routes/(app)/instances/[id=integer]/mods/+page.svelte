@@ -183,8 +183,8 @@
 		<Card.Header>
 			<Card.Title>Mods are not available</Card.Title>
 			<Card.Description>
-				{info.loader} servers cannot load mods or plugins. Create a Fabric, Quilt, Forge, NeoForge, Paper
-				or Purpur instance to use them.
+				{info.loader} servers cannot load mods or plugins. Create a Fabric, Quilt, Forge, NeoForge,
+				Paper or Purpur instance to use them.
 			</Card.Description>
 		</Card.Header>
 	</Card.Root>
@@ -216,7 +216,8 @@
 							onToggle={(mod, on) =>
 								mod.id === null
 									? toggleLocal(mod.file, mod.title, on)
-									: toggle(mod.id, mod.title, on)}
+									: toggle(mod.id, mod.title, on)
+							}
 							onVersions={(mod) => {
 								picker = {
 									projectId: mod.projectId!,
@@ -229,7 +230,8 @@
 							onUpdate={(mod) => change(mod.id!, mod.title)}
 							onUpdateAll={updateAll}
 							onRemove={(mod) =>
-								mod.id === null ? removeLocal(mod.file, mod.title) : remove(mod.id, mod.title)}
+								mod.id === null ? removeLocal(mod.file, mod.title) : remove(mod.id, mod.title)
+							}
 							onBrowse={() => (view.current = 'browse')}
 						/>
 					</Card.Content>

@@ -124,7 +124,9 @@
 	}
 </script>
 
-<svelte:head><title>Modpack builder · Minecrafty</title></svelte:head>
+<svelte:head>
+	<title>Modpack builder · Minecrafty</title>
+</svelte:head>
 
 {#snippet srOnly(label: string)}
 	<span class="sr-only">{label}</span>

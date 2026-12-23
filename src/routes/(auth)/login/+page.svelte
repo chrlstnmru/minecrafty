@@ -9,7 +9,9 @@
 	const { username, _password } = login.fields;
 </script>
 
-<svelte:head><title>Log in · Minecrafty</title></svelte:head>
+<svelte:head>
+	<title>Log in · Minecrafty</title>
+</svelte:head>
 
 <Card.Root>
 	<Card.Header>

@@ -163,7 +163,8 @@
 										'transition-colors',
 										!widget.isGrabbed &&
 											(role.id === selectedId ? 'bg-accent' : 'hover:bg-accent/60')
-									)}
+									)
+								}
 							>
 								{#if role.lock}
 									{@render lockSlot()}

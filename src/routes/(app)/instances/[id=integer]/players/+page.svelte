@@ -174,12 +174,12 @@
 									{/snippet}
 								</DropdownMenu.Trigger>
 								<DropdownMenu.Content align="end">
-									<DropdownMenu.Item variant="destructive" onSelect={() => ask('kick', name)}
-										>Kick…</DropdownMenu.Item
-									>
-									<DropdownMenu.Item variant="destructive" onSelect={() => ask('ban', name)}
-										>Ban…</DropdownMenu.Item
-									>
+									<DropdownMenu.Item variant="destructive" onSelect={() => ask('kick', name)}>
+										Kick…
+									</DropdownMenu.Item>
+									<DropdownMenu.Item variant="destructive" onSelect={() => ask('ban', name)}>
+										Ban…
+									</DropdownMenu.Item>
 									<DropdownMenu.Separator />
 									{#if isOp(name)}
 										<DropdownMenu.Item
@@ -335,9 +335,9 @@
 						class="max-w-xs"
 						autocomplete="off"
 					/>
-					<Button type="submit" size="sm" variant="destructive-ghost" disabled={!banName.trim()}
-						>Ban</Button
-					>
+					<Button type="submit" size="sm" variant="destructive-ghost" disabled={!banName.trim()}>
+						Ban
+					</Button>
 				</form>
 				{#each lists.bans as ban (ban.uuid || ban.name)}
 					<div class="flex items-center gap-3 border-b py-2 last:border-b-0 last:pb-0">
@@ -399,9 +399,9 @@
 						class="max-w-xs"
 						autocomplete="off"
 					/>
-					<Button type="submit" size="sm" variant="destructive-ghost" disabled={!banIp.trim()}
-						>Ban</Button
-					>
+					<Button type="submit" size="sm" variant="destructive-ghost" disabled={!banIp.trim()}>
+						Ban
+					</Button>
 				</form>
 				{#each lists.ipBans as ban (ban.ip)}
 					<div class="flex items-center gap-3 border-b py-2 last:border-b-0 last:pb-0">
@@ -453,9 +453,9 @@
 				autocomplete="off"
 			/>
 			<Dialog.Footer>
-				<Button type="button" variant="outline" onclick={() => (reasoningOpen = false)}
-					>Cancel</Button
-				>
+				<Button type="button" variant="outline" onclick={() => (reasoningOpen = false)}>
+					Cancel
+				</Button>
 				<Button type="submit" variant="destructive">
 					{reasoning?.kind === 'ban' ? 'Ban' : 'Kick'}
 				</Button>

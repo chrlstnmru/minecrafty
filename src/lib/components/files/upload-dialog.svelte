@@ -53,7 +53,8 @@
 				maxFileBytes={MAX_FILE_BYTES}
 				upload={(items) => uploadFiles({ id: instanceId, path, items })}
 				uploadLarge={(item, onBytes, signal) =>
-					uploadLarge(item, { instanceId, path }, onBytes, signal)}
+					uploadLarge(item, { instanceId, path }, onBytes, signal)
+				}
 				discard={(item) => void discardLarge(item, { instanceId, path })}
 				onDone={(count) => {
 					toast.success(`Uploaded ${count} ${count === 1 ? 'file' : 'files'}`);

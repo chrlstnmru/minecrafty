@@ -102,7 +102,7 @@
 		</InputGroup.Root>
 
 		<svelte:boundary>
-			{@const found = await results}
+			{const found = $derived(await results)}
 			<!-- a new search keeps the last results on screen, dimmed, until it answers -->
 			<div
 				class="grid min-h-0 flex-1 content-start gap-1 overflow-y-auto transition-opacity {$effect.pending()
@@ -134,7 +134,7 @@
 							<p class="line-clamp-1 text-xs text-muted-foreground">{hit.description}</p>
 						</div>
 						{#if actions.length}
-							{@const installed = installedIds.has(hit.project_id)}
+							{const installed = $derived(installedIds.has(hit.project_id))}
 							{#if !installed}
 								<Button
 									variant="ghost"
@@ -205,18 +205,18 @@
 						<Empty.Header>
 							<Empty.Media variant="icon"><SearchOffIcon /></Empty.Media>
 							<Empty.Title>No {noun}s found</Empty.Title>
-							<Empty.Description
-								>None match this search for this Minecraft version.</Empty.Description
-							>
+							<Empty.Description>
+								None match this search for this Minecraft version.
+							</Empty.Description>
 						</Empty.Header>
 					</Empty.Root>
 				{/each}
 
 				{#if found.hits.length < found.total}
 					<div class="pt-3">
-						<Button variant="outline" size="sm" onclick={() => (limit += PAGE_SIZE)}
-							>Show more</Button
-						>
+						<Button variant="outline" size="sm" onclick={() => (limit += PAGE_SIZE)}>
+							Show more
+						</Button>
 					</div>
 				{/if}
 			</div>
@@ -231,7 +231,8 @@
 						<Empty.Title>Could not search Modrinth</Empty.Title>
 						<Empty.Description>
 							{(error as { body?: { message?: string } }).body?.message ??
-								'Modrinth did not answer.'} Try again in a moment.
+								'Modrinth did not answer.'}
+							Try again in a moment.
 						</Empty.Description>
 					</Empty.Header>
 					<Empty.Content>

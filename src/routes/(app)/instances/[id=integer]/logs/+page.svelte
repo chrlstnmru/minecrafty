@@ -240,9 +240,9 @@
 				disabled={!name}
 			/>
 			<InputGroup.Addon align="inline-end">
-				<Toggle size="sm" bind:pressed={matchCase} aria-label="Match case" title="Match case"
-					>Aa</Toggle
-				>
+				<Toggle size="sm" bind:pressed={matchCase} aria-label="Match case" title="Match case">
+					Aa
+				</Toggle>
 			</InputGroup.Addon>
 		</InputGroup.Root>
 		<Toggle
@@ -302,9 +302,7 @@
 	{/if}
 
 	{#if live?.error}
-		<p class="text-sm text-destructive" role="alert">
-			Live updates stopped: {live.error.message}
-		</p>
+		<p class="text-sm text-destructive" role="alert">Live updates stopped: {live.error.message}</p>
 	{/if}
 
 	<div class="relative min-h-80 w-full flex-1 font-mono text-xs">
@@ -354,7 +352,7 @@
 				style="--total: {$virtualizer.getTotalSize()}px; --width: calc({widest}ch + 4.75rem)"
 			>
 				{#each $virtualizer.getVirtualItems() as item (item.key)}
-					{@const row = rows[item.index]}
+					{const row = $derived(rows[item.index])}
 					{#if row}
 						<div
 							class="absolute top-0 left-0 flex w-full translate-y-(--start) {wrap
@@ -366,13 +364,18 @@
 						>
 							<span
 								class="sticky left-0 z-10 w-16 shrink-0 border-r bg-muted pr-2 pl-3 text-end text-muted-foreground/70 select-none"
-								>{row.n}</span
 							>
-							<span class="min-w-0 flex-1 pr-3 pl-3 {wrap ? 'break-words' : ''}"
-								>{#each parts(row.text) as part, i (i)}{#if part.hit}<mark
-											class="rounded-sm bg-warning/30 text-inherit">{part.text}</mark
-										>{:else}{part.text}{/if}{/each}</span
-							>
+								{row.n}
+							</span>
+							<span class="min-w-0 flex-1 pr-3 pl-3 {wrap ? 'break-words' : ''}">
+								{#each parts(row.text) as part, i (i)}
+									{#if part.hit}
+										<mark class="rounded-sm bg-warning/30 text-inherit">{part.text}</mark>
+									{:else}
+										{part.text}
+									{/if}
+								{/each}
+							</span>
 						</div>
 					{/if}
 				{/each}

@@ -146,10 +146,11 @@
 {/snippet}
 
 {#snippet lead(node: TreeNode<T>)}
-	{@const state =
+	{const state = $derived(
 		onselection && checkable?.(node.path) !== false
 			? nodeState(node, selection ?? new Set())
-			: undefined}
+			: undefined
+	)}
 	<span class="grid size-5 shrink-0 place-items-center *:col-start-1 *:row-start-1">
 		{#if node.kind === 'folder'}
 			<FolderIcon
@@ -228,9 +229,9 @@
 						class="min-w-0 flex-1 py-1.5 text-start text-sm"
 						onclick={() => onselectfolder?.(node.path)}
 					>
-						<span class="block truncate font-mono" title={folderTitle?.(node) ?? node.name}
-							>{node.name}</span
-						>
+						<span class="block truncate font-mono" title={folderTitle?.(node) ?? node.name}>
+							{node.name}
+						</span>
 					</Collapsible.Trigger>
 					{@render dot(folderStatus?.(node))}
 					{@render folderTrailing?.(node)}

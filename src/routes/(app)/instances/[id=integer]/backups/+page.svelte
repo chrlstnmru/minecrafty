@@ -212,9 +212,9 @@
 			</AlertDialog.Title>
 			<AlertDialog.Description>
 				{#if target?.kind === 'restore'}
-					The server folder is replaced with the backup from {target
-						? when.format(target.backup.createdAt)
-						: ''}. What is there now is saved as a backup first, and the logs are kept.
+					The server folder is replaced with the backup from
+					{target ? when.format(target.backup.createdAt) : ''}. What is there now is saved as a
+					backup first, and the logs are kept.
 				{:else}
 					The zip file is removed from the host. This cannot be undone.
 				{/if}

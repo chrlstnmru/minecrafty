@@ -25,5 +25,6 @@
 			widget.isShadow && 'border border-dashed opacity-60',
 			widget.isGrabbed && 'bg-popover ring-2 ring-ring',
 			typeof className === 'function' ? className(widget) : className
-		)}
+		)
+	}
 />

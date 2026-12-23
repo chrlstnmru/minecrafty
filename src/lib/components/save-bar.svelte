@@ -48,8 +48,9 @@
 			{/if}
 		</p>
 		<div class="flex gap-1.5">
-			<Button variant="ghost" size="sm" onclick={ondiscard} disabled={saving}>{discardLabel}</Button
-			>
+			<Button variant="ghost" size="sm" onclick={ondiscard} disabled={saving}>
+				{discardLabel}
+			</Button>
 			<Button size="sm" onclick={onsave} loading={saving} disabled={!canSave}>{saveLabel}</Button>
 		</div>
 	</div>

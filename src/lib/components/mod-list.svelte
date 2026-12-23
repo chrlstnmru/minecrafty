@@ -184,9 +184,9 @@
 												<Badge {...props} variant="outline">Local</Badge>
 											{/snippet}
 										</Tooltip.Trigger>
-										<Tooltip.Content
-											>Not from Modrinth, so it has no versions or updates here.</Tooltip.Content
-										>
+										<Tooltip.Content>
+											Not from Modrinth, so it has no versions or updates here.
+										</Tooltip.Content>
 									</Tooltip.Root>
 								{/if}
 								{#if !item.enabled}<Badge variant="muted">Disabled</Badge>{/if}
@@ -207,9 +207,11 @@
 									variant="ghost"
 									size="sm"
 									class="max-w-full min-w-0 font-normal tabular-nums"
-									title={item.update
-										? `${item.versionNumber}, ${item.update.versionNumber} is out. Choose a version`
-										: `${item.versionNumber}. Choose another version`}
+									title={
+										item.update
+											? `${item.versionNumber}, ${item.update.versionNumber} is out. Choose a version`
+											: `${item.versionNumber}. Choose another version`
+									}
 									onclick={() => onVersions(item)}
 								>
 									<span class="truncate {item.update ? 'text-muted-foreground' : ''}">
