@@ -17,10 +17,10 @@ import {
 } from '#lib/realtime/protocol.js';
 import { check } from '#lib/roles/server/access.js';
 import { idSchema } from '#lib/schemas/common.js';
+import { sessionToken, userFromToken, type SessionUser } from '#lib/server/authentication.js';
 import { instanceRevs, visibleProgress } from '#lib/server/instances.js';
 import * as live from '#lib/server/live-server.js';
 import { followLog } from '#lib/server/logs.js';
-import { sessionToken, userFromToken, type SessionUser } from '#lib/server/sessions.js';
 import { statsFor } from '#lib/server/stats.js';
 import { sleep } from '#lib/sleep.js';
 

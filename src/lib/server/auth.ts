@@ -2,20 +2,22 @@ import type { Cookies } from '@sveltejs/kit';
 
 import { getRequestEvent } from '$app/server';
 import { error } from '@sveltejs/kit';
-import { eq, lt } from 'drizzle-orm';
 
 import type { InstancePermission, PanelPermission } from '#lib/roles/permissions.js';
 
 import { can, canSee, check } from '#lib/roles/server/access.js';
 
-import { db } from './db';
-import { sessions, users } from './db/schema';
-import { COOKIE, hashToken, userFromToken, type SessionUser } from './sessions';
-import { createAccount } from './user-admin';
+import {
+	revokeSession,
+	SESSION_COOKIE,
+	userFromToken,
+	type Session,
+	type SessionUser
+} from './authentication';
 
-export { type SessionUser } from './sessions';
+// SvelteKit cookie and request-guard adapter over server/authentication.ts.
 
-const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+export { type SessionUser } from './authentication';
 
 /**
  * Kit marks cookies Secure everywhere but http://localhost, and a browser drops a Secure cookie sent
@@ -28,42 +30,17 @@ const cookieOptions = () => ({
 	secure: getRequestEvent().url.protocol === 'https:'
 });
 
-export function hasUsers() {
-	return db.select({ id: users.id }).from(users).limit(1).get() !== undefined;
-}
-
-export const createUser = createAccount;
-
-export async function verifyLogin(username: string, password: string) {
-	const user = db.select().from(users).where(eq(users.username, username)).get();
-	// verify against a dummy hash on unknown users so timing doesn't reveal them
-	const ok = await Bun.password.verify(password, user?.passwordHash ?? DUMMY_HASH);
-	return user && ok ? user : null;
-}
-
-const DUMMY_HASH = await Bun.password.hash('dummy', 'argon2id');
-
-export function startSession(cookies: Cookies, userId: number) {
-	const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-	const expiresAt = new Date(Date.now() + SESSION_MS);
-	db.delete(sessions).where(lt(sessions.expiresAt, new Date())).run();
-	db.insert(sessions)
-		.values({ id: hashToken(token), userId, expiresAt })
-		.run();
-	cookies.set(COOKIE, token, { ...cookieOptions(), expires: expiresAt });
+export function setSessionCookie(cookies: Cookies, session: Session) {
+	cookies.set(SESSION_COOKIE, session.token, { ...cookieOptions(), expires: session.expiresAt });
 }
 
 export function endSession(cookies: Cookies) {
-	const token = cookies.get(COOKIE);
-	if (token)
-		db.delete(sessions)
-			.where(eq(sessions.id, hashToken(token)))
-			.run();
-	cookies.delete(COOKIE, cookieOptions());
+	revokeSession(cookies.get(SESSION_COOKIE));
+	cookies.delete(SESSION_COOKIE, cookieOptions());
 }
 
 export function userFromCookies(cookies: Cookies): SessionUser | null {
-	return userFromToken(cookies.get(COOKIE));
+	return userFromToken(cookies.get(SESSION_COOKIE));
 }
 
 /** Any signed-in user; for what is not tied to one instance. */
