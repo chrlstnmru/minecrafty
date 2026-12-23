@@ -7,11 +7,11 @@ import type { Permission } from '#lib/roles/permissions.js';
 
 import { CLOSE_BAD_MESSAGE, CLOSE_SIGNED_OUT, type ServerMessage } from '#lib/realtime/protocol.js';
 import * as A from '#lib/roles/server/access.js';
+import { userFromToken } from '#lib/server/authentication.js';
 import { db } from '#lib/server/db/index.js';
 import { instances, roles, sessions, users } from '#lib/server/db/schema.js';
 import * as jobs from '#lib/server/instance-jobs.js';
 import { serverDir, visibleInstance } from '#lib/server/instances.js';
-import { userFromToken } from '#lib/server/sessions.js';
 import * as U from '#lib/server/user-admin.js';
 import { makeInstance } from '#test/instance.js';
 import { makeRole } from '#test/roles.js';

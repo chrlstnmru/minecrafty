@@ -6,14 +6,14 @@ import { sequence, type Handle, type ServerInit } from '@sveltejs/kit/hooks';
 import { sweepUploads } from '#lib/files/server/uploads.js';
 import { serveSocketsForDev, serveSocketsWithBun } from '#lib/realtime/server/serve.js';
 import { pruneAudit, setActorProvider } from '#lib/server/audit.js';
-import { hasUsers, userFromCookies } from '#lib/server/auth.js';
+import { userFromCookies } from '#lib/server/auth.js';
+import { announceSetupToken, hasUsers } from '#lib/server/authentication.js';
 import { restartBackground } from '#lib/server/background.js';
 import { recoverInterruptedJobs } from '#lib/server/instance-jobs.js';
 import { autoStartInstances } from '#lib/server/instances.js';
 import { startScheduler } from '#lib/server/schedules.js';
 import { addSecurityHeaders } from '#lib/server/security-headers.js';
 import { startUpdateChecks } from '#lib/server/self-update.js';
-import { announceSetupToken } from '#lib/server/setup-token.js';
 import { startStats } from '#lib/server/stats.js';
 
 const PUBLIC = ['/login', '/setup'];
