@@ -6,7 +6,7 @@ import { record } from '#lib/server/audit.js';
 import { requirePermission } from '#lib/server/auth.js';
 import { userFacing } from '#lib/server/http.js';
 import { isRunning } from '#lib/server/live-server.js';
-import * as properties from '#lib/server/properties.js';
+import * as properties from '#lib/server/server-properties.js';
 
 export const serverProperties = query(idSchema, async (id) => {
 	requirePermission(id, 'properties');

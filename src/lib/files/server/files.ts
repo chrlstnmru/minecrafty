@@ -17,7 +17,7 @@ import { cleanPath, joinPath } from '#lib/paths.js';
 import { assertWritable, run } from '#lib/server/instance-jobs.js';
 import { getInstance, serverDir } from '#lib/server/instances.js';
 import { isRunning } from '#lib/server/live-server.js';
-import { readProperties } from '#lib/server/server-properties.js';
+import { readInstanceProperties } from '#lib/server/server-properties.js';
 import { listZipEntries, type ZipSource } from '#lib/server/zip.js';
 
 import { topLevelPaths } from '../file-tree';
@@ -70,9 +70,7 @@ export function resolveSafe(instanceId: number, rel: string) {
 /** The world folder's name from server.properties (`world` when unset). */
 function levelName(instanceId: number) {
 	try {
-		return (
-			readProperties(join(serverDir(instanceId), 'server.properties'))['level-name'] || 'world'
-		);
+		return readInstanceProperties(instanceId)['level-name'] || 'world';
 	} catch {
 		return 'world';
 	}

@@ -15,7 +15,7 @@ import * as jobs from './instance-jobs';
 import { JAVA_MAJORS, javaCommand, requiredJavaMajor, type JavaMajor } from './java';
 import * as live from './live-server';
 import { installServer, launchArgs, type Loader } from './loaders';
-import { setProperties } from './server-properties';
+import { setInstanceProperties } from './server-properties';
 
 export type Instance = typeof instances.$inferSelect;
 type InstanceState = 'stopped' | RunnerStatus['state'];
@@ -297,12 +297,16 @@ async function spawnRunner(inst: Instance) {
 	writeFileSync(join(server, 'eula.txt'), 'eula=true\n');
 	// RCON is how the panel lists players and runs commands; it is switched on for every start
 	const rcon = ensureRcon(id);
-	setProperties(join(server, 'server.properties'), {
-		'server-port': inst.port,
-		'enable-rcon': true,
-		'rcon.port': rcon.port,
-		'rcon.password': rcon.password
-	});
+	setInstanceProperties(
+		id,
+		{
+			'server-port': inst.port,
+			'enable-rcon': true,
+			'rcon.port': rcon.port,
+			'rcon.password': rcon.password
+		},
+		{ held: true }
+	);
 
 	const java = await javaFor(inst);
 	const spec: LaunchSpec = {

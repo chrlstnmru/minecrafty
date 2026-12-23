@@ -4,9 +4,10 @@ import { join } from 'node:path';
 
 import type { PlayerAction } from '#lib/schemas/players.js';
 
+import { assertWritable } from './instance-jobs';
 import { getInstance, serverDir } from './instances';
 import { isRunning, LiveServerError, rcon } from './live-server';
-import { readProperties, setProperties } from './server-properties';
+import { readInstanceProperties, setInstanceProperties } from './server-properties';
 
 type ListedPlayer = { uuid: string; name: string };
 type Operator = ListedPlayer & { level: number };
@@ -56,7 +57,7 @@ const text = (value: unknown, fallback = '') => (typeof value === 'string' ? val
 
 /** Everything the server remembers about players, read from its own files whether it runs or not. */
 export function readPlayerLists(instanceId: number): PlayerLists {
-	const properties = readProperties(file(instanceId, 'server.properties'));
+	const properties = readInstanceProperties(instanceId);
 	const named = (row: { uuid?: unknown; name?: unknown }) => ({
 		uuid: text(row.uuid),
 		name: text(row.name)
@@ -166,7 +167,7 @@ async function mojangProfile(name: string): Promise<ListedPlayer> {
 
 /** The player a name stands for, on a server that checks accounts (online mode) or not. */
 async function resolvePlayer(instanceId: number, name: string): Promise<ListedPlayer> {
-	const online = readProperties(file(instanceId, 'server.properties'))['online-mode'] !== 'false';
+	const online = readInstanceProperties(instanceId)['online-mode'] !== 'false';
 	return online ? mojangProfile(name) : { uuid: offlineUuid(name), name };
 }
 
@@ -203,6 +204,9 @@ export function commandFor(action: PlayerAction) {
 
 /** Applies an action to the server's files while it is stopped; returns what happened. */
 async function editFiles(instanceId: number, action: PlayerAction) {
+	if (action.type === 'kick')
+		throw new Error('Only a player who is online can be kicked, and the server is stopped');
+	assertWritable(instanceId);
 	const path = (name: string) => file(instanceId, name);
 	switch (action.type) {
 		case 'whitelist-add': {
@@ -280,8 +284,6 @@ async function editFiles(instanceId: number, action: PlayerAction) {
 			writeJson(path('banned-ips.json'), rest);
 			return `Unbanned ${action.ip}`;
 		}
-		case 'kick':
-			throw new Error('Only a player who is online can be kicked, and the server is stopped');
 	}
 }
 
@@ -301,7 +303,7 @@ export async function runPlayerAction(instanceId: number, action: PlayerAction) 
 /** Turns the whitelist on or off: a command while running, the setting while stopped. */
 export async function setWhitelistEnabled(instanceId: number, enabled: boolean) {
 	if (!getInstance(instanceId)) throw new Error('Instance not found');
-	setProperties(file(instanceId, 'server.properties'), { 'white-list': enabled });
+	setInstanceProperties(instanceId, { 'white-list': enabled });
 	if (!(await isRunning(instanceId))) return;
 	try {
 		await rcon(instanceId, `whitelist ${enabled ? 'on' : 'off'}`);
