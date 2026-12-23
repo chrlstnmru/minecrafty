@@ -16,6 +16,8 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
+	import type { SaveResult } from '#lib/files/file-drafts.svelte.js';
+
 	import CodeEditor from '#lib/components/config-editor/code-editor.svelte';
 	import DiscardDialog from '#lib/components/discard-dialog.svelte';
 	import FileTree from '#lib/components/file-tree.svelte';
@@ -34,20 +36,12 @@
 	import {
 		CONFIG_SIDES,
 		DEFAULT_SIDE,
-		inSide,
 		isSide,
 		serverCopyOf,
 		SIDE_HINTS
 	} from '#lib/config-sides.js';
 	import { isEditable } from '#lib/editable.js';
-	import { FileDrafts, type SaveResult } from '#lib/files/file-drafts.svelte.js';
-	import {
-		buildFileTree,
-		canMoveInto,
-		decodeDrag,
-		TREE_DRAG_TYPE,
-		topLevelPaths
-	} from '#lib/files/file-tree.js';
+	import { canMoveInto, decodeDrag, TREE_DRAG_TYPE } from '#lib/files/file-tree.js';
 	import {
 		batches,
 		collectEntries,
@@ -59,17 +53,14 @@
 	import { childFolders, insideAny } from '#lib/folder-picker.js';
 	import { formatBytes } from '#lib/format.js';
 	import { getLocalPack, readPackConfig, savePackChanges } from '#lib/modpacks/builder.remote.js';
+	import { PackConfigs } from '#lib/modpacks/pack-configs.svelte.js';
 	import {
-		changesOf,
-		countChanges,
-		originalOf,
-		stageDelete,
-		stageMove,
-		undoStaged,
-		viewOf,
-		type Staged
-	} from '#lib/modpacks/pack-changes.js';
-	import { joinPath, nameOf, parentOf, rebase, under } from '#lib/paths.js';
+		namedPathOf,
+		nameHintFor,
+		validatePackName,
+		type Naming
+	} from '#lib/modpacks/pack-naming.js';
+	import { joinPath, nameOf, under } from '#lib/paths.js';
 	import { cn } from '#lib/utils.js';
 
 	let {
@@ -87,82 +78,19 @@
 	const message = (e: unknown, fallback: string) =>
 		(e as { body?: { message?: string } }).body?.message ?? fallback;
 
-	// the panel is made again for another pack, so its first id is the one it keeps
-	const drafts = new FileDrafts(`pack-${untrack(() => id)}`, {
-		// the open file is read from where it is on the server, even when a move is waiting for it
-		read: (path) => {
-			const original = originalOf(view, path);
-			return original === undefined ? null : readPackConfig({ id, path: original });
-		},
-		// `only` limits a save to the edits of those files and the moves that belong to them
-		save: async (sent, only) => {
-			const originals = new Set(
-				(only ?? []).flatMap((path) => {
-					const original = originalOf(view, path);
-					return original === undefined ? [] : [original];
-				})
-			);
-			const sentStaged: Staged = only
-				? Object.fromEntries(Object.entries(staged).filter(([original]) => originals.has(original)))
-				: staged;
-			const changes = changesOf(view, sentStaged, sent);
-			if (!changes.moves.length && !changes.deletes.length && !changes.writes.length) return null;
-			const count = countChanges(view, sentStaged, sent);
-			const { hashes } = await savePackChanges({ id, ...changes });
-			staged = Object.fromEntries(
-				Object.entries(staged).filter(([original]) => !(original in sentStaged))
-			);
-			return { hashes, count };
-		},
-		count: (unsaved) => countChanges(view, staged, unsaved),
-		// the server names the path as it knows it: where the file is now, or where it goes
-		shownAt: (named) => view.find((f) => f.original === named || f.path === named)?.path ?? named,
-		onDiscardAll: () => {
-			for (const item of view) if (item.moved) drafts.rekey(item.path, item.original);
-			staged = {};
-		},
+	const configs = new PackConfigs(`pack-${untrack(() => id)}`, () => files, {
+		read: (path) => readPackConfig({ id, path }),
+		save: (changes) => savePackChanges({ id, ...changes }),
 		report: (text) => toast.error(text)
 	});
+	const drafts = configs.drafts;
 
-	// Moves and deletes wait here, by where each file is on the server now, until Save all. The tree
-	// shows the result as if it were done.
-	let staged = $state<Staged>({});
-	const view = $derived(viewOf(files, staged));
-
-	type Item = {
-		path: string;
-		size: number;
-		pending?: boolean;
-		deleted?: boolean;
-		moved?: boolean;
-		original?: string;
-	};
-	// the new files show in the tree before the server has them
-	const listed: Item[] = $derived([
-		...view.map((f) => ({ ...f })),
-		...Object.entries(drafts.byPath)
-			.filter(([path, d]) => d.isNew && !view.some((f) => f.path === path))
-			.map(([path]) => ({ path, size: 0, pending: true }))
-	]);
+	const listed = $derived(configs.listed);
 	const changeCount = $derived(drafts.changeCount);
-
-	// folders that are new here or lost their last file: the pack cannot keep an empty folder, so the
-	// server has no trace of them, but they stay in the tree until the page is reloaded or they are deleted
-	let emptyFolders = $state<string[]>([]);
-	// the three folders are always there, even empty
-	const tree = $derived(buildFileTree(listed, [...CONFIG_SIDES, ...emptyFolders]));
-
-	// where New file, New folder and Upload put things: the last folder or file picked, else overrides
-	let targetDir = $state('');
-	const folderPaths = $derived(
-		new Set(
-			[...listed.map((f) => parentOf(f.path)), ...CONFIG_SIDES, ...emptyFolders].flatMap((path) => {
-				const parts = path ? path.split('/') : [];
-				return parts.map((_, index) => parts.slice(0, index + 1).join('/'));
-			})
-		)
-	);
-	const target = $derived(targetDir && folderPaths.has(targetDir) ? targetDir : DEFAULT_SIDE);
+	const emptyFolders = $derived(configs.emptyFolders);
+	const tree = $derived(configs.tree);
+	const folderPaths = $derived(configs.folderPaths);
+	const target = $derived(configs.target);
 	const where = $derived(target);
 
 	const open = $derived(drafts.open);
@@ -171,7 +99,7 @@
 	const dirty = $derived(entry ? entry.content !== entry.loaded : false);
 	const unsaved = $derived(open ? drafts.dirty(open) : false);
 
-	onDestroy(() => drafts.destroy());
+	onDestroy(() => configs.destroy());
 	beforeNavigate((navigation) => drafts.leave(navigation, (url) => void goto(url)));
 
 	/** The Discard button: an edit goes back to the saved text (undo brings it back), a new file is asked about. */
@@ -203,158 +131,16 @@
 
 	const save = () => (open ? saveAll([open]) : undefined);
 
-	/** A folder that lost its last file stays in the tree, empty, rather than vanishing under the cursor. */
-	function keepFolder(dir: string) {
-		if (dir && !emptyFolders.includes(dir)) emptyFolders = [...emptyFolders, dir];
-	}
-
-	/** Forgets what the page held for a folder that goes: its empty-folder marks, the target and the texts. */
-	function forgetFolder(path: string) {
-		emptyFolders = emptyFolders.filter((folder) => !under(folder, path));
-		if (under(targetDir, path)) targetDir = parentOf(path);
-		drafts.drop(path);
-	}
-
-	/** Stages deleting files and folders (by where they show): they stay in the tree, struck through, until saved. */
-	function deletePaths(paths: string[]) {
-		let next = staged;
-		for (const path of paths) {
-			const current = viewOf(files, next);
-			if (current.some((f) => !f.deleted && under(f.path, path))) keepFolder(parentOf(path));
-			next = stageDelete(current, next, path);
-			forgetFolder(path);
-		}
-		staged = next;
-	}
-
-	/**
-	 * Stages moving files and folders (by where they show), all or none: a name that is taken or a
-	 * folder going into itself refuses the lot. What is only here (a new file, an empty folder) just
-	 * changes its path.
-	 */
-	function movePaths(moves: { from: string; to: string }[]) {
-		let next = staged;
-		const onServer: string[] = [];
-		for (const { from, to } of moves) {
-			const current = viewOf(files, next);
-			const here = current.some((f) => !f.deleted && under(f.path, from));
-			const heldHere =
-				Object.keys(drafts.byPath).some((path) => under(path, from)) ||
-				emptyFolders.some((folder) => under(folder, from));
-			if (!here && !heldHere) {
-				toast.error(`${from} not found`);
-				return false;
-			}
-			const taken = Object.entries(drafts.byPath).find(
-				([path, d]) =>
-					d.isNew &&
-					under(path, from) &&
-					current.some((f) => f.path === rebase(path, from, to) && !under(f.path, from))
-			);
-			if (taken) {
-				toast.error(`${rebase(taken[0], from, to)} already exists`);
-				return false;
-			}
-			if (!here) continue;
-			const result = stageMove(current, next, from, to);
-			if ('error' in result) {
-				toast.error(result.error);
-				return false;
-			}
-			next = result.staged;
-			onServer.push(from);
-		}
-		staged = next;
-		for (const { from, to } of moves) {
-			if (onServer.includes(from)) keepFolder(parentOf(from));
-			emptyFolders = emptyFolders.map((folder) => rebase(folder, from, to));
-			targetDir = rebase(targetDir, from, to);
-			drafts.rekey(from, to);
-		}
-		return true;
-	}
-
-	/** Takes one staged move or delete away, by where the file is on the server. */
-	function undoChange(original: string | undefined) {
-		const item = view.find((f) => f.original === original);
-		if (!original || !item) return;
-		if (item.moved) {
-			if (listed.some((f) => f.path === original)) {
-				toast.error(`${original} is taken now`);
-				return;
-			}
-			drafts.rekey(item.path, original);
-		}
-		staged = undoStaged(staged, original);
-	}
-
-	/** A drop on a folder: each dragged file or folder keeps its name and goes into it. */
-	function moveInto(from: string[], folder: string) {
-		if (!canMoveInto(from, folder)) return;
-		const moves = from
-			.map((path) => ({ from: path, to: joinPath(folder, nameOf(path)) }))
-			.filter((move) => move.from !== move.to);
-		if (movePaths(moves) && from.length > 1) selection = new Set();
-	}
-
 	// a new file or folder is named inside `dir` (the folder picked when it was asked for); a rename takes a whole path
-	let naming = $state<{
-		kind: 'file' | 'folder';
-		from?: string;
-		dir: string;
-		value: string;
-	} | null>(null);
+	let naming = $state<Naming | null>(null);
 	let namingOpen = $state(false);
 
-	const namedPath = $derived(
-		naming
-			? naming.from
-				? naming.value.trim().replace(/\/+$/, '')
-				: joinPath(naming.dir, naming.value.trim())
-			: ''
-	);
-
-	const nameError = $derived.by(() => {
-		if (!naming) return undefined;
-		const name = naming.value.trim();
-		if (!name)
-			return naming.from
-				? `Enter a path, such as ${naming.kind === 'folder' ? 'overrides/config/sodium' : 'overrides/config/mod.toml'}`
-				: naming.kind === 'folder'
-					? 'Enter a folder name, such as sodium'
-					: 'Enter a file name, such as mod.toml';
-		if (!naming.from && (/[\\/]/.test(name) || name === '.' || name === '..'))
-			return 'Use a name without slashes. Pick the folder first to choose where it goes.';
-		const path = namedPath;
-		if (path.startsWith('/') || path.split('/').includes('..'))
-			return 'Use a path in the pack, without a leading slash or ..';
-		if (!inSide(path))
-			return `Start the path with ${CONFIG_SIDES.join(', ')}, such as overrides/config/mod.toml`;
-		if (path === naming.from) return undefined;
-		if (naming.kind === 'folder' && naming.from && path.startsWith(`${naming.from}/`))
-			return 'A folder cannot be moved into itself';
-		const asFile = listed.find((f) => f.path === path || path.startsWith(`${f.path}/`));
-		if (asFile) return `${asFile.path} is a file`;
-		if (naming.kind === 'folder') {
-			if (folderPaths.has(path)) return `${path} already exists`;
-		} else {
-			if (folderPaths.has(path)) return `${path} is a folder`;
-			if (!naming.from && !isEditable(nameOf(path)))
-				return 'Only text files can be made here: .toml, .json, .yml, .properties, .cfg, .xml, .md and similar';
-		}
-		return undefined;
-	});
+	const namedPath = $derived(naming ? namedPathOf(naming) : '');
+	const nameError = $derived(naming ? validatePackName(naming, listed, folderPaths) : undefined);
 
 	// an empty field only keeps Create disabled; a mistake is shown once something is typed
 	const shownError = $derived(naming?.value.trim() ? nameError : undefined);
-
-	const nameHint = $derived(
-		naming?.from
-			? `The path in the pack, starting with its folder, such as ${naming.kind === 'folder' ? 'overrides/config/sodium' : 'overrides/config/mod.toml'}.`
-			: naming?.kind === 'folder'
-				? 'A folder name such as sodium. It cannot contain slashes.'
-				: 'A text file such as mod.toml, options.json or config.yml.'
-	);
+	const nameHint = $derived(nameHintFor(naming));
 
 	function startNaming(kind: 'file' | 'folder', from?: string) {
 		naming = { kind, from, dir: target, value: from ?? '' };
@@ -367,53 +153,28 @@
 		const to = namedPath;
 		namingOpen = false;
 		if (from) {
-			movePaths([{ from, to }]);
+			configs.movePaths([{ from, to }]);
 			return;
 		}
 		if (kind === 'folder') {
-			emptyFolders = [...emptyFolders, to];
-			targetDir = to;
+			configs.createFolder(to);
 			return;
 		}
-		targetDir = parentOf(to);
-		drafts.show(to, { created: true });
+		configs.createFile(to);
 	}
 
-	// Rows chosen with the checkboxes. A deleted file, and a folder that holds nothing, get no checkbox.
-	let selection = $state<ReadonlySet<string>>(new Set());
-	const choosable = (path: string) => listed.some((f) => !f.deleted && under(f.path, path));
-
-	$effect(() => {
-		const kept = [...selection].filter(choosable);
-		if (kept.length !== selection.size) selection = new Set(kept);
-	});
-
-	const chosen = $derived(topLevelPaths(selection));
-	const chosenItems = $derived(
-		listed.filter((f) => !f.deleted && chosen.some((path) => under(f.path, path)))
-	);
-	/** What these paths are, such as "1 folder and 2 files". */
-	function labelOf(paths: string[]) {
-		const folders = paths.filter((path) => !listed.some((f) => f.path === path)).length;
-		const loose = paths.length - folders;
-		return [
-			folders ? `${folders} ${folders === 1 ? 'folder' : 'folders'}` : '',
-			loose ? `${loose} ${loose === 1 ? 'file' : 'files'}` : ''
-		]
-			.filter(Boolean)
-			.join(' and ');
-	}
-	const chosenLabel = $derived(labelOf(chosen));
-	// the zip is made from what is on the server, so a file that is new or waiting to move is not in it yet
-	const canDownload = $derived(chosenItems.every((f) => !f.pending && !f.moved));
+	const selection = $derived(configs.selection);
+	const chosen = $derived(configs.chosen);
+	const chosenLabel = $derived(configs.chosenLabel);
+	const canDownload = $derived(configs.canDownload);
 
 	let bulkMoveOpen = $state(false);
 	let moveTo = $state('');
 
 	function bulkDelete() {
 		const label = chosenLabel;
-		deletePaths(chosen);
-		selection = new Set();
+		configs.deletePaths(chosen);
+		configs.clearSelection();
 		toast(`${label} will be deleted when you save`);
 	}
 
@@ -422,7 +183,7 @@
 		const moves = chosen
 			.map((path) => ({ from: path, to: joinPath(moveTo, nameOf(path)) }))
 			.filter((move) => move.from !== move.to);
-		if (movePaths(moves)) selection = new Set();
+		if (configs.movePaths(moves)) configs.clearSelection();
 	}
 
 	let downloading = $state(false);
@@ -605,7 +366,7 @@
 				role="presentation"
 				class="min-h-0 flex-1 overflow-y-auto p-2 {rootDrop ? 'bg-accent/30' : ''}"
 				onclick={(event) => {
-					if (!(event.target as Element).closest('[data-tree-row]')) targetDir = '';
+					if (!(event.target as Element).closest('[data-tree-row]')) configs.selectFolder('');
 				}}
 				ondragover={(event) => {
 					if (!canWrite || !event.dataTransfer?.types.includes(TREE_DRAG_TYPE)) return;
@@ -621,7 +382,7 @@
 					const from = decodeDrag(event.dataTransfer?.getData(TREE_DRAG_TYPE));
 					if (!canWrite || !from.length) return;
 					event.preventDefault();
-					moveInto(from, DEFAULT_SIDE);
+					configs.moveInto(from, DEFAULT_SIDE);
 				}}
 			>
 				{#if tree.length}
@@ -653,18 +414,15 @@
 								? { tone: 'info', label: 'Empty folder, not kept in the pack' }
 								: undefined
 						}
-						onselect={(file) => {
-							targetDir = parentOf(file.path);
-							drafts.show(file.path);
-						}}
+						onselect={(file) => configs.selectFile(file.path)}
 						{selection}
-						onselection={(next) => (selection = next)}
-						checkable={(path) => !isSide(path) && choosable(path)}
+						onselection={(next) => configs.setSelection(next)}
+						checkable={(path) => !isSide(path) && configs.choosable(path)}
 						folderDraggable={(path) => !isSide(path)}
 						folderTitle={(folder) => (isSide(folder.path) ? SIDE_HINTS[folder.path] : undefined)}
-						onselectfolder={(path) => (targetDir = path)}
+						onselectfolder={(path) => configs.selectFolder(path)}
 						ondropfiles={canWrite ? (folder, transfer) => void drop(transfer, folder) : undefined}
-						onmove={canWrite ? moveInto : undefined}
+						onmove={canWrite ? (from, folder) => configs.moveInto(from, folder) : undefined}
 					>
 						{#snippet folderTrailing(folder)}
 							{#if canWrite && !isSide(folder.path)}
@@ -680,7 +438,7 @@
 									variant="destructive-ghost"
 									size="icon"
 									aria-label="Delete the folder {folder.path}"
-									onclick={() => deletePaths([folder.path])}
+									onclick={() => configs.deletePaths([folder.path])}
 								>
 									<TrashIcon />
 								</Button>
@@ -696,7 +454,7 @@
 										variant="ghost"
 										size="icon"
 										aria-label="Keep {file.path}"
-										onclick={() => undoChange(file.original)}
+										onclick={() => configs.undoChange(file.original)}
 									>
 										<ArrowBackUpIcon />
 									</Button>
@@ -735,7 +493,7 @@
 											variant="ghost"
 											size="icon"
 											aria-label="Undo moving {file.original}"
-											onclick={() => undoChange(file.original)}
+											onclick={() => configs.undoChange(file.original)}
 										>
 											<ArrowBackUpIcon />
 										</Button>
@@ -752,7 +510,7 @@
 										variant="destructive-ghost"
 										size="icon"
 										aria-label="Delete {file.path}"
-										onclick={() => deletePaths([file.path])}
+										onclick={() => configs.deletePaths([file.path])}
 									>
 										<TrashIcon />
 									</Button>
@@ -928,7 +686,7 @@
 	<SelectionBar
 		label={chosenLabel}
 		raised={canWrite && changeCount > 0}
-		onclear={() => (selection = new Set())}
+		onclear={() => configs.clearSelection()}
 	>
 		{#if canWrite}
 			<Button variant="destructive-ghost" size="sm" onclick={bulkDelete}>
