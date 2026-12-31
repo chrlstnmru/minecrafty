@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { BlockedCurseForgeFile } from '#lib/mods/curseforge-blocked.js';
 import type { ModSource } from '#lib/schemas/common.js';
 
 import { modSupport } from '#lib/mods/mod-support.js';
@@ -18,11 +19,13 @@ import {
 	compatibleCurseForgeFiles,
 	curseforgeSha1,
 	curseforgeVersionChoice,
+	matchSuppliedFiles,
 	parseCurseForgeId,
 	planCurseForgeMods,
 	resolveCurseForgeFile,
 	searchCurseForge,
-	validateCurseForgeFileName
+	validateCurseForgeFileName,
+	type SuppliedUpload
 } from './curseforge-mods';
 import {
 	disabledPath,
@@ -161,16 +164,56 @@ async function apply(
 	};
 }
 
-/** Downloads planned CurseForge files and records them, cleaning up on failure. */
+export type ModApplyResult = {
+	installed: { title: string; version: string }[];
+	skipped: string[];
+	blocked?: BlockedCurseForgeFile[];
+};
+
+/** Downloads planned CurseForge files (or writes verified manual uploads) and records them. */
 async function applyCurseForge(
 	inst: Instance,
 	{ planned, skipped }: Awaited<ReturnType<typeof planCurseForgeMods>>,
 	progress: Report,
-	replacing?: InstalledMod
-) {
+	replacing?: InstalledMod,
+	uploads?: SuppliedUpload[]
+): Promise<ModApplyResult> {
 	const modIds = [...planned.keys(), ...skipped].map(parseCurseForgeId);
 	const projects = new Map((await curseforge.getMods(modIds)).map((m) => [String(m.id), m]));
 	const folder = modSupport(inst.loader).folder;
+
+	// Resolve download URLs up front so any third-party-disabled files are reported before writing
+	const urls = new Map<string, string>();
+	const blocked: BlockedCurseForgeFile[] = [];
+	for (const [id, { file }] of planned) {
+		const filename = validateCurseForgeFileName(file);
+		const url = file.downloadUrl ?? (await curseforge.getFileDownloadUrl(file.modId, file.id));
+		if (url) {
+			urls.set(id, url);
+		} else {
+			const project = projects.get(id);
+			blocked.push({
+				projectId: id,
+				fileId: String(file.id),
+				title: project?.name ?? filename,
+				fileName: filename,
+				manualUrl: project
+					? curseforge.manualDownloadUrl(project.slug, file.id, project.classId)
+					: 'https://www.curseforge.com/minecraft/mc-mods',
+				fingerprint: file.fileFingerprint,
+				sha1: curseforgeSha1(file) ?? null
+			});
+		}
+	}
+
+	if (blocked.length && !uploads?.length) {
+		return { installed: [], skipped: [], blocked };
+	}
+
+	const supplied = blocked.length
+		? matchSuppliedFiles(blocked, uploads!)
+		: new Map<string, Uint8Array>();
+
 	mkdirSync(join(serverDir(inst.id), folder), { recursive: true });
 
 	const written: string[] = [];
@@ -188,26 +231,21 @@ async function applyCurseForge(
 
 			const project = projects.get(id);
 			const title = project?.name ?? filename;
-			const url = file.downloadUrl ?? (await curseforge.getFileDownloadUrl(file.modId, file.id));
-			if (!url) {
-				const manual = project
-					? curseforge.manualDownloadUrl(project.slug, file.id, project.classId)
-					: null;
-				throw new Error(
-					manual
-						? `"${title}" has third-party downloads disabled on CurseForge. Download it manually from ${manual}`
-						: `"${title}" has third-party downloads disabled on CurseForge.`
+			const manualBytes = supplied.get(id);
+			if (manualBytes) {
+				progress(`Saving ${title}`);
+				await Bun.write(dest, manualBytes);
+			} else {
+				const url = urls.get(id)!;
+				const sha1 = curseforgeSha1(file);
+				const label = `Downloading ${title}`;
+				progress(label);
+				await downloadFile(
+					dest,
+					{ url, hash: sha1 ? { algo: 'sha1', value: sha1 } : undefined },
+					(done, total) => progress(label, { done, total, bytes: true })
 				);
 			}
-
-			const sha1 = curseforgeSha1(file);
-			const label = `Downloading ${title}`;
-			progress(label);
-			await downloadFile(
-				dest,
-				{ url, hash: sha1 ? { algo: 'sha1', value: sha1 } : undefined },
-				(done, total) => progress(label, { done, total, bytes: true })
-			);
 			written.push(dest);
 			rows.push(
 				modRow({
@@ -261,8 +299,9 @@ export async function install(
 	instanceId: number,
 	projectId: string,
 	versionId?: string,
-	source: ModSource = 'modrinth'
-) {
+	source: ModSource = 'modrinth',
+	uploads?: SuppliedUpload[]
+): Promise<ModApplyResult> {
 	instanceRow(instanceId);
 	return run(instanceId, 'write', async (inst, { progress }) => {
 		const installed = listInstalled(instanceId);
@@ -280,7 +319,9 @@ export async function install(
 			return applyCurseForge(
 				inst,
 				await planCurseForgeMods(target, have, projectId, { root: chosen }),
-				progress
+				progress,
+				undefined,
+				uploads
 			);
 		}
 		const chosen = versionId
@@ -324,7 +365,12 @@ export async function checkUpdates(instanceId: number): Promise<ModUpdate[]> {
 }
 
 /** Moves an installed mod to its newest release, or to a chosen version (including older ones). */
-export async function update(instanceId: number, modId: number, versionId?: string) {
+export async function update(
+	instanceId: number,
+	modId: number,
+	versionId?: string,
+	uploads?: SuppliedUpload[]
+): Promise<ModApplyResult> {
 	instanceRow(instanceId);
 	return run(instanceId, 'write', async (inst, { progress }) => {
 		const installed = listInstalled(instanceId);
@@ -344,9 +390,10 @@ export async function update(instanceId: number, modId: number, versionId?: stri
 				inst,
 				await planCurseForgeMods(mod, have, row.projectId, { root: target }),
 				progress,
-				row
+				row,
+				uploads
 			);
-			if (!row.enabled) setEnabled(instanceId, row.id, false);
+			if (result.installed.length && !row.enabled) setEnabled(instanceId, row.id, false);
 			return result;
 		}
 

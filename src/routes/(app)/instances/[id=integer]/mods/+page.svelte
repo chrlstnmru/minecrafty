@@ -2,10 +2,12 @@
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
 
+	import type { BlockedCurseForgeRequest } from '#lib/mods/curseforge-blocked.js';
 	import type { ModListItem } from '#lib/mods/mod-list.js';
 	import type { ModSource } from '#lib/schemas/common.js';
 
 	import { instanceModCatalog } from '#lib/catalog.js';
+	import CurseForgeManualDialog from '#lib/components/curseforge-manual-dialog.svelte';
 	import InstalledBrowseTabs from '#lib/components/installed-browse-tabs.svelte';
 	import ModList from '#lib/components/mod-list.svelte';
 	import ModVersionsSheet from '#lib/components/mod-versions-sheet.svelte';
@@ -98,6 +100,7 @@
 		currentVersionId: string;
 	} | null>(null);
 	let pickerOpen = $state(false);
+	let manualRequest = $state<BlockedCurseForgeRequest | null>(null);
 
 	function message(e: unknown, fallback: string) {
 		return (e as { body?: { message?: string } }).body?.message ?? fallback;
@@ -111,6 +114,10 @@
 	) {
 		try {
 			const res = await installMod({ id, projectId, versionId, source });
+			if (res.blocked?.length) {
+				manualRequest = { kind: 'install', projectId, versionId, title, files: res.blocked };
+				return;
+			}
 			const deps = res.installed.length - 1;
 			toast.success(`Installed ${title}`, {
 				description:
@@ -130,9 +137,54 @@
 	async function change(modId: number, title: string, versionId?: string) {
 		try {
 			const res = await updateMod({ id, modId, versionId });
+			if (res.blocked?.length) {
+				const row = installed.find((m) => m.id === modId);
+				manualRequest = {
+					kind: 'update',
+					projectId: row?.projectId ?? '',
+					modId,
+					versionId,
+					title,
+					files: res.blocked
+				};
+				return;
+			}
 			toast.success(`${title} is now ${res.installed[0]?.version ?? 'updated'}`);
 		} catch (e) {
 			toast.error(message(e, 'Update failed'));
+		}
+	}
+
+	async function uploadManualFiles(req: BlockedCurseForgeRequest, files: File[]) {
+		const body = new FormData();
+		body.set('kind', req.kind);
+		if (req.kind === 'install') body.set('projectId', req.projectId);
+		else if (req.modId != null) body.set('modId', String(req.modId));
+		if (req.versionId) body.set('versionId', req.versionId);
+		for (const file of files) body.append('files', file);
+
+		const res = await fetch(`/instances/${id}/mods/manual`, { method: 'POST', body });
+		if (!res.ok) {
+			const err = (await res.json().catch(() => null)) as { message?: string } | null;
+			const msg = err?.message ?? 'Could not install uploaded files';
+			toast.error(msg);
+			throw new Error(msg);
+		}
+		const result = (await res.json()) as {
+			installed: { title: string; version: string }[];
+			skipped: string[];
+		};
+		await Promise.all([installedMods(id).refresh(), modUpdates(id).refresh()]);
+		if (req.kind === 'update') {
+			toast.success(`${req.title} is now ${result.installed[0]?.version ?? 'updated'}`);
+		} else {
+			const deps = result.installed.length - 1;
+			toast.success(`Installed ${req.title}`, {
+				description:
+					deps > 0
+						? `Plus ${deps} required ${deps === 1 ? 'dependency' : 'dependencies'}.`
+						: undefined
+			});
 		}
 	}
 
@@ -282,3 +334,5 @@
 		onSelect={(versionId) => change(picker!.modId, picker!.title, versionId)}
 	/>
 {/if}
+
+<CurseForgeManualDialog bind:request={manualRequest} onUpload={uploadManualFiles} />

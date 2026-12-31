@@ -5,6 +5,8 @@
  */
 import { basename } from 'node:path';
 
+import type { BlockedCurseForgeFile } from '#lib/mods/curseforge-blocked.js';
+
 import * as curseforge from '#lib/server/curseforge.js';
 import {
 	CF_CLASS,
@@ -15,6 +17,7 @@ import {
 	type CurseForgeFile,
 	type CurseForgeMod
 } from '#lib/server/curseforge.js';
+import { curseforgeFingerprint } from '#lib/server/murmur2.js';
 
 import type { ModTarget } from './mod-target';
 
@@ -92,6 +95,8 @@ const toHit = (m: CurseForgeMod) => ({
 	server_side: null as string | null
 });
 
+const MAX_CF_PAGE_SIZE = 50;
+
 export async function searchCurseForge(
 	target: ModTarget,
 	query: string,
@@ -99,14 +104,23 @@ export async function searchCurseForge(
 	source: Pick<CurseForgeSource, 'searchMods'> = curseforge
 ) {
 	const modLoaderTypes = curseforgeLoaderTypes(target);
-	const res = await source.searchMods({
+	const base = {
 		query,
 		classId: curseforgeClassId(target),
 		gameVersion: target.mcVersion,
-		modLoaderTypes: modLoaderTypes.length ? modLoaderTypes : undefined,
-		pageSize: limit
-	});
-	return { hits: res.data.map(toHit), total: res.pagination.totalCount };
+		modLoaderTypes: modLoaderTypes.length ? modLoaderTypes : undefined
+	};
+	// CurseForge rejects pageSize > 50 with HTTP 400, so larger limits paginate across pages of 50
+	const hits: ReturnType<typeof toHit>[] = [];
+	let total = 0;
+	for (let index = 0; index < limit; index += MAX_CF_PAGE_SIZE) {
+		const pageSize = Math.min(MAX_CF_PAGE_SIZE, limit - index);
+		const res = await source.searchMods({ ...base, index, pageSize });
+		total = res.pagination.totalCount;
+		hits.push(...res.data.map(toHit));
+		if (hits.length >= total || res.data.length < pageSize) break;
+	}
+	return { hits, total };
 }
 
 /** Every file of a CurseForge project compatible with this target, newest first. */
@@ -227,4 +241,39 @@ export async function checkCurseForgeUpdates(
 		})
 	);
 	return results.filter((u): u is NonNullable<typeof u> => u !== null);
+}
+
+export type SuppliedUpload = { name: string; bytes: Uint8Array };
+
+/**
+ * Matches manually uploaded CurseForge jars against the blocked files required for an install or
+ * update, verifying each file by SHA-1 or Murmur2 fingerprint.
+ */
+export function matchSuppliedFiles(
+	expected: BlockedCurseForgeFile[],
+	uploads: SuppliedUpload[]
+): Map<string, Uint8Array> {
+	const matched = new Map<string, Uint8Array>();
+	const remaining = new Map(expected.map((f) => [f.projectId, f]));
+
+	for (const upload of uploads) {
+		const sha1 = new Bun.CryptoHasher('sha1').update(upload.bytes).digest('hex');
+		const fingerprint = curseforgeFingerprint(upload.bytes);
+		const found = [...remaining.values()].find(
+			(item) => (item.sha1 && item.sha1.toLowerCase() === sha1) || item.fingerprint === fingerprint
+		);
+		if (!found) {
+			throw new Error(
+				`${upload.name} does not match any of the required CurseForge files. Make sure you downloaded the exact version linked.`
+			);
+		}
+		matched.set(found.projectId, upload.bytes);
+		remaining.delete(found.projectId);
+	}
+
+	if (remaining.size) {
+		const missing = [...remaining.values()].map((f) => f.fileName).join(', ');
+		throw new Error(`Still missing required files: ${missing}`);
+	}
+	return matched;
 }

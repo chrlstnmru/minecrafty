@@ -9,6 +9,7 @@ import {
 	type CurseForgeFile,
 	type CurseForgeMod
 } from '#lib/server/curseforge.js';
+import { curseforgeFingerprint } from '#lib/server/murmur2.js';
 
 import {
 	checkCurseForgeUpdates,
@@ -17,6 +18,7 @@ import {
 	curseforgeLoaderTypes,
 	curseforgeSha1,
 	curseforgeVersionChoice,
+	matchSuppliedFiles,
 	planCurseForgeMods,
 	resolveCurseForgeFile,
 	searchCurseForge,
@@ -99,6 +101,32 @@ describe('searchCurseForge', () => {
 			client_side: null,
 			server_side: null
 		});
+	});
+
+	it('paginates in chunks of 50 when limit exceeds CurseForge max pageSize', async () => {
+		const calls: { index?: number; pageSize?: number }[] = [];
+		const res = await searchCurseForge(
+			modTarget({ loader: 'fabric', mcVersion: '1.21.1' }),
+			'',
+			60,
+			{
+				searchMods: async (opts) => {
+					calls.push({ index: opts.index, pageSize: opts.pageSize });
+					const count = opts.pageSize ?? 50;
+					const start = opts.index ?? 0;
+					return {
+						data: Array.from({ length: count }, (_, i) => mod({ id: start + i + 1 })),
+						pagination: { index: start, pageSize: count, resultCount: count, totalCount: 120 }
+					};
+				}
+			}
+		);
+		expect(calls).toEqual([
+			{ index: 0, pageSize: 50 },
+			{ index: 50, pageSize: 10 }
+		]);
+		expect(res.hits).toHaveLength(60);
+		expect(res.total).toBe(120);
 	});
 });
 
@@ -202,5 +230,56 @@ describe('checkCurseForgeUpdates & helpers', () => {
 		expect(validateCurseForgeFileName(file({ fileName: 'mod.jar' }))).toBe('mod.jar');
 		expect(() => validateCurseForgeFileName(file({ fileName: '../evil.jar' }))).toThrow('Refusing');
 		expect(curseforgeSha1(file())).toBe('abc123sha1');
+	});
+});
+
+describe('matchSuppliedFiles', () => {
+	const bytesA = new TextEncoder().encode('fake-jar-contents-A');
+	const sha1A = new Bun.CryptoHasher('sha1').update(bytesA).digest('hex');
+	const fpA = curseforgeFingerprint(bytesA);
+
+	const bytesB = new TextEncoder().encode('fake-jar-contents-B');
+	const fpB = curseforgeFingerprint(bytesB);
+
+	const expected = [
+		{
+			projectId: '10',
+			fileId: '100',
+			title: 'Mod A',
+			fileName: 'mod-a.jar',
+			manualUrl: 'https://www.curseforge.com/minecraft/mc-mods/mod-a/download/100',
+			fingerprint: fpA,
+			sha1: sha1A
+		},
+		{
+			projectId: '20',
+			fileId: '200',
+			title: 'Mod B',
+			fileName: 'mod-b.jar',
+			manualUrl: 'https://www.curseforge.com/minecraft/mc-mods/mod-b/download/200',
+			fingerprint: fpB,
+			sha1: null
+		}
+	];
+
+	it('matches uploads by sha1 and Murmur2 fingerprint', () => {
+		const matched = matchSuppliedFiles(expected, [
+			{ name: 'renamed-a.jar', bytes: bytesA },
+			{ name: 'mod-b.jar', bytes: bytesB }
+		]);
+		expect(matched.get('10')).toBe(bytesA);
+		expect(matched.get('20')).toBe(bytesB);
+	});
+
+	it('rejects an unrecognized jar', () => {
+		expect(() =>
+			matchSuppliedFiles(expected, [{ name: 'wrong.jar', bytes: new Uint8Array([1, 2, 3]) }])
+		).toThrow('wrong.jar does not match');
+	});
+
+	it('reports missing files when not all blocked jars were uploaded', () => {
+		expect(() => matchSuppliedFiles(expected, [{ name: 'mod-a.jar', bytes: bytesA }])).toThrow(
+			'Still missing required files: mod-b.jar'
+		);
 	});
 });
