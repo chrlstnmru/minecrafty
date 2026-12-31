@@ -240,7 +240,11 @@
 									<PlayerStopFilledIcon />Stop
 								</Button>
 							{:else if control}
-								<Button size="sm" onClickPromise={() => run(startInstance, inst.id)}>
+								<Button
+									size="sm"
+									disabled={needsFiles}
+									onClickPromise={() => run(startInstance, inst.id)}
+								>
 									<PlayerPlayFilledIcon />Start
 								</Button>
 							{/if}

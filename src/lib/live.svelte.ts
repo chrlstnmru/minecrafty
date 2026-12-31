@@ -24,11 +24,16 @@ function follow<T>(
 	stale: (revs: Record<string, string>, value: T) => boolean
 ) {
 	const revs = panelFeed('revs');
+	let lastSeen: Record<string, string> | undefined;
 	$effect(() => {
 		const q = query();
 		const now = revs.current;
 		const value = q.current;
-		if (now && value && stale(now, value)) void q.refresh();
+		// only act once per revs frame so a manual q.refresh() ahead of the feed does not loop
+		if (now && now !== lastSeen && value && stale(now, value)) {
+			lastSeen = now;
+			void q.refresh();
+		}
 	});
 }
 

@@ -105,7 +105,7 @@
 				: filter === 'stopped'
 					? r.shown === 'stopped' || r.shown === 'exited'
 					: filter === 'problems'
-						? r.shown === 'failed' || r.shown === 'installing'
+						? r.shown === 'failed' || r.shown === 'installing' || r.shown === 'needs_files'
 						: true
 		)
 	);
@@ -260,7 +260,15 @@
 			value="{running.length} of {rows.length} running"
 			hint={
 				problems.length
-					? `${problems.filter((r) => r.shown === 'installing').length} installing · ${problems.filter((r) => r.shown === 'failed').length} failed`
+					? [
+							`${problems.filter((r) => r.shown === 'installing').length} installing`,
+							problems.some((r) => r.shown === 'needs_files')
+								? `${problems.filter((r) => r.shown === 'needs_files').length} need files`
+								: null,
+							`${problems.filter((r) => r.shown === 'failed').length} failed`
+						]
+							.filter(Boolean)
+							.join(' · ')
 					: 'Nothing installing or failed'
 			}
 		/>
