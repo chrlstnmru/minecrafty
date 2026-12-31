@@ -4,6 +4,8 @@
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
+	import type { ModSource } from '#lib/schemas/common.js';
+
 	import Combobox from '#lib/components/combobox.svelte';
 	import * as Form from '#lib/components/form/index.js';
 	import InstanceIcon from '#lib/components/instance-icon.svelte';
@@ -15,6 +17,8 @@
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { LOADERS, type Loader } from '#lib/loader-list.js';
 	import {
 		importModpack,
@@ -23,22 +27,36 @@
 		searchModpacks
 	} from '#lib/modpacks/modpacks.remote.js';
 	import { importModpackSchema } from '#lib/schemas/modpack.js';
+	import { hasCurseForgeKey } from '#lib/settings.remote.js';
 
 	import EulaCheckbox from './eula-checkbox.svelte';
 
 	let { onDone }: { onDone: () => void } = $props();
 
-	const { versionId: versionIdField, name, port, ramMaxMb, eulaAccepted } = importModpack.fields;
+	const {
+		source: sourceField,
+		projectId: projectIdField,
+		versionId: versionIdField,
+		name,
+		port,
+		ramMaxMb,
+		eulaAccepted
+	} = importModpack.fields;
 
 	const PAGE_SIZE = 20;
 	const number = new Intl.NumberFormat('en', { notation: 'compact' });
 	const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024 / 1024))} MB`;
 
+	const cfKey = hasCurseForgeKey();
+	const curseforgeConfigured = $derived(cfKey.current ?? false);
+	let source = $state<ModSource>('modrinth');
+	const activeSource = $derived<ModSource>(curseforgeConfigured ? source : 'modrinth');
+
 	let query = $state('');
 	let debounced = $state('');
 	let limit = $state(PAGE_SIZE);
 
-	// wait for a pause in typing before asking Modrinth
+	// wait for a pause in typing before asking the provider
 	$effect(() => {
 		const value = query;
 		const timer = setTimeout(() => {
@@ -52,9 +70,17 @@
 	let picked = $state<Picked | null>(null);
 	let versionId = $state('');
 
-	const results = $derived(picked ? null : searchModpacks({ query: debounced, limit }));
-	const versions = $derived(picked ? modpackVersions(picked.projectId) : null);
-	const preview = $derived(versionId ? modpackPreview(versionId) : null);
+	const results = $derived(
+		picked ? null : searchModpacks({ query: debounced, limit, source: activeSource })
+	);
+	const versions = $derived(
+		picked ? modpackVersions({ projectId: picked.projectId, source: activeSource }) : null
+	);
+	const preview = $derived(
+		versionId && picked
+			? modpackPreview({ versionId, source: activeSource, projectId: picked.projectId })
+			: null
+	);
 
 	// default to the newest stable version once the list arrives
 	$effect(() => {
@@ -63,8 +89,10 @@
 		versionId = (list.find((v) => v.versionType === 'release') ?? list[0]).id;
 	});
 
-	// the form follows the selection: the hidden version, and the pack's title as a default name
+	// the form follows the selection: hidden source/project/version, and pack title as default name
 	$effect(() => {
+		sourceField.set(activeSource);
+		projectIdField.set(picked?.projectId ?? '');
 		versionIdField.set(versionId);
 	});
 	// only when a pack is picked: choosing another version must not overwrite a name typed since
@@ -94,17 +122,54 @@
 
 {#if !picked}
 	<div class="flex min-h-0 flex-1 flex-col gap-3">
-		<InputGroup.Root class="shrink-0">
-			<InputGroup.Addon align="inline-start">
-				{#if results?.loading}<Spinner />{:else}<SearchIcon />{/if}
-			</InputGroup.Addon>
-			<InputGroup.Input
-				bind:value={query}
-				placeholder="Search Modrinth modpacks…"
-				autocomplete="off"
-				spellcheck="false"
-			/>
-		</InputGroup.Root>
+		<div class="flex shrink-0 flex-wrap items-center gap-2">
+			<InputGroup.Root class="min-w-0 flex-1">
+				<InputGroup.Addon align="inline-start">
+					{#if results?.loading}<Spinner />{:else}<SearchIcon />{/if}
+				</InputGroup.Addon>
+				<InputGroup.Input
+					bind:value={query}
+					placeholder="Search {activeSource === 'curseforge' ? 'CurseForge' : 'Modrinth'} modpacks…"
+					autocomplete="off"
+					spellcheck="false"
+				/>
+			</InputGroup.Root>
+			<ToggleGroup.Root
+				type="single"
+				variant="outline"
+				size="sm"
+				aria-label="Modpack source"
+				value={activeSource}
+				onValueChange={(next) => {
+					if (next === 'modrinth' || (next === 'curseforge' && curseforgeConfigured)) {
+						source = next;
+						limit = PAGE_SIZE;
+					}
+				}}
+			>
+				<ToggleGroup.Item value="modrinth" class="data-[state=on]:bg-primary/15">
+					Modrinth
+				</ToggleGroup.Item>
+				{#if curseforgeConfigured}
+					<ToggleGroup.Item value="curseforge" class="data-[state=on]:bg-primary/15">
+						CurseForge
+					</ToggleGroup.Item>
+				{:else}
+					<Tooltip.Root>
+						<Tooltip.Trigger>
+							{#snippet child({ props })}
+								<span {...props} class="inline-flex">
+									<ToggleGroup.Item value="curseforge" disabled>CurseForge</ToggleGroup.Item>
+								</span>
+							{/snippet}
+						</Tooltip.Trigger>
+						<Tooltip.Content>
+							Add a CurseForge API key in Settings to browse CurseForge.
+						</Tooltip.Content>
+					</Tooltip.Root>
+				{/if}
+			</ToggleGroup.Root>
+		</div>
 		{#if results?.error}
 			<p class="text-sm text-destructive" role="alert">Search failed. Try again shortly.</p>
 		{/if}
@@ -189,6 +254,8 @@
 					<Button type="button" variant="ghost" size="sm" onclick={change}>Change</Button>
 				</div>
 
+				<input {...sourceField.as('text')} type="hidden" value={activeSource} />
+				<input {...projectIdField.as('text')} type="hidden" value={picked?.projectId ?? ''} />
 				<input {...versionIdField.as('text')} type="hidden" value={versionId} />
 				<Field.Field data-invalid={!!versionIdField.issues()?.length}>
 					<Field.Label for="modpack-version">Version</Field.Label>
@@ -254,6 +321,13 @@
 							{#if s.overrides}
 								<dt class="text-muted-foreground">Config</dt>
 								<dd>{s.overrides} files copied from the pack</dd>
+							{/if}
+							{#if s.blockedCount}
+								<dt class="text-muted-foreground">Manual</dt>
+								<dd class="text-warning">
+									{s.blockedCount} {s.blockedCount === 1 ? 'file needs' : 'files need'} manual
+									upload after install
+								</dd>
 							{/if}
 						</dl>
 					{/if}

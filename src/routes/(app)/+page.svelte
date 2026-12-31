@@ -69,9 +69,11 @@
 				shown:
 					inst.installState === 'installing'
 						? 'installing'
-						: inst.installState === 'failed'
-							? 'failed'
-							: inst.state,
+						: inst.installState === 'needs_files'
+							? 'needs_files'
+							: inst.installState === 'failed'
+								? 'failed'
+								: inst.state,
 				cpu: s?.cpu ?? null,
 				rss: s?.rss ?? null,
 				disk: s?.diskBytes ?? null,
@@ -84,7 +86,11 @@
 
 	const running = $derived(rows.filter((r) => r.state === 'running' || r.state === 'stopping'));
 	const stopped = $derived(rows.filter((r) => r.shown === 'stopped' || r.shown === 'exited'));
-	const problems = $derived(rows.filter((r) => r.shown === 'failed' || r.shown === 'installing'));
+	const problems = $derived(
+		rows.filter(
+			(r) => r.shown === 'failed' || r.shown === 'installing' || r.shown === 'needs_files'
+		)
+	);
 	const playersOnline = $derived(running.reduce((n, r) => n + (r.players ?? 0), 0));
 	const serversMemory = $derived(running.reduce((n, r) => n + (r.rss ?? 0), 0));
 

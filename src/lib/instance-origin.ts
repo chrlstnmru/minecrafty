@@ -1,11 +1,17 @@
 /** The columns of an instance row that say where its server came from. */
-export type OriginFields = { packProjectId?: string | null; fromPackId?: number | null };
+export type OriginFields = {
+	packSource?: 'modrinth' | 'curseforge' | null;
+	packProjectId?: string | null;
+	fromPackId?: number | null;
+};
 
-/** From a loader alone, from a Modrinth modpack, or from a pack made in the builder. */
-export type InstanceOrigin = 'loader' | 'modrinth-pack' | 'builder-pack';
+/** From a loader alone, from a Modrinth/CurseForge modpack, or from a pack made in the builder. */
+export type InstanceOrigin = 'loader' | 'modrinth-pack' | 'curseforge-pack' | 'builder-pack';
 
 export function originOf(row: OriginFields): InstanceOrigin {
-	if (row.packProjectId) return 'modrinth-pack';
+	if (row.packProjectId) {
+		return row.packSource === 'curseforge' ? 'curseforge-pack' : 'modrinth-pack';
+	}
 	return row.fromPackId != null ? 'builder-pack' : 'loader';
 }
 

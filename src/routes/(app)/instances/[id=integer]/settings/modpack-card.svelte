@@ -131,6 +131,8 @@
 					<a class="underline" href="/modpacks/{data.pack.projectId.slice('local:'.length)}/mods">
 						in the modpack builder
 					</a>.
+				{:else if data.source === 'curseforge'}
+					Runs {data.pack.name} {data.pack.versionNumber} from CurseForge.
 				{:else}
 					Runs {data.pack.name} {data.pack.versionNumber} from
 					<a

@@ -1,13 +1,21 @@
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, or } from 'drizzle-orm';
 import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import type { ModSource } from '#lib/schemas/common.js';
 import type { Loader } from '#lib/server/loaders.js';
 
 import { sha1 } from '#lib/files/server/change-set.js';
+import {
+	curseforgeSha1,
+	curseforgeVersionChoice,
+	parseCurseForgeId
+} from '#lib/mods/server/curseforge-mods.js';
 import { addNewMods, modRow } from '#lib/mods/server/installed-mods.js';
 import { versionChoice } from '#lib/mods/server/mod-target.js';
 import { dataDir } from '#lib/server/config.js';
+import * as curseforge from '#lib/server/curseforge.js';
+import { CF_CLASS } from '#lib/server/curseforge.js';
 import { db } from '#lib/server/db/index.js';
 import { instances } from '#lib/server/db/schema.js';
 import { downloadFile } from '#lib/server/download.js';
@@ -15,8 +23,10 @@ import * as jobs from '#lib/server/instance-jobs.js';
 import { installBase, insertInstance, serverDir, type NewInstance } from '#lib/server/instances.js';
 import * as modrinth from '#lib/server/modrinth.js';
 
+import { resolveCfPack, type CfTrackedMod } from './cfpack';
 import { writeManifest } from './modpack-manifest';
 import { readMrpack, safeJoin, type IndexFile, type Mrpack } from './mrpack';
+import { writePendingFiles, type PendingFile } from './pending-files';
 
 // Modpacks from Modrinth: finding them, fetching a version's .mrpack, and making an instance
 // from a pack (a Modrinth one, or a builder pack read the same way).
@@ -24,19 +34,21 @@ import { readMrpack, safeJoin, type IndexFile, type Mrpack } from './mrpack';
 const MAX_PACK_BYTES = 600 * 1024 * 1024;
 const DOWNLOAD_CONCURRENCY = 6;
 
-// the hosts the .mrpack format allows downloads from
+// the hosts allowed for modpack downloads (Modrinth .mrpack allowlist + CurseForge CDNs)
 const ALLOWED_HOSTS = new Set([
 	'cdn.modrinth.com',
 	'github.com',
 	'raw.githubusercontent.com',
-	'gitlab.com'
+	'gitlab.com',
+	'edge.forgecdn.net',
+	'mediafilez.forgecdn.net'
 ]);
 
 export type ModpackSummary = {
 	projectId: string;
 	versionId: string;
 	name: string;
-	/** the pack's icon on Modrinth */
+	/** the pack's icon on Modrinth or CurseForge */
 	iconUrl: string | null;
 	summary: string;
 	versionNumber: string;
@@ -50,9 +62,16 @@ export type ModpackSummary = {
 	downloadBytes: number;
 	/** files copied straight from the pack (configs, scripts, ...) */
 	overrides: number;
+	/** CurseForge files with third-party downloads disabled that will need manual upload */
+	blockedCount?: number;
 };
 
-export type LoadedPack = { summary: ModpackSummary; mrpack: Mrpack };
+export type LoadedPack = {
+	summary: ModpackSummary;
+	mrpack: Mrpack;
+	blocked?: PendingFile[];
+	curseforgeTracked?: Map<string, CfTrackedMod>;
+};
 
 /** What a pack is, for the pages: the counts come from the pack, the names from where it was found. */
 export function summarize(
@@ -136,7 +155,59 @@ export async function loadModpack(versionId: string): Promise<LoadedPack> {
 	};
 }
 
+export async function loadCurseForgeModpack(
+	projectId: string,
+	versionId: string
+): Promise<LoadedPack> {
+	const modId = parseCurseForgeId(projectId);
+	const fileId = parseCurseForgeId(versionId);
+	const [mod, file] = await Promise.all([
+		curseforge.getMod(modId),
+		curseforge.getModFile(modId, fileId)
+	]);
+	if (file.fileLength > MAX_PACK_BYTES)
+		throw new Error(`The modpack is too large (limit ${MAX_PACK_BYTES / 1024 / 1024} MB)`);
+
+	const url = file.downloadUrl ?? (await curseforge.getFileDownloadUrl(modId, fileId));
+	if (!url) {
+		throw new Error(
+			'This CurseForge modpack has third-party downloads disabled by its author and cannot be downloaded automatically.'
+		);
+	}
+
+	pruneCache();
+	mkdirSync(cacheDir, { recursive: true });
+	const path = join(cacheDir, `cf-${fileId}.zip`);
+	const sha1Hash = curseforgeSha1(file);
+	if (!(await Bun.file(path).exists())) {
+		await downloadFile(path, {
+			url,
+			hash: sha1Hash ? { algo: 'sha1', value: sha1Hash } : undefined
+		});
+	}
+
+	const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
+	const { mrpack, blocked, tracked } = await resolveCfPack(bytes);
+	return {
+		mrpack,
+		blocked,
+		curseforgeTracked: tracked,
+		summary: {
+			...summarize(mrpack, {
+				projectId: String(mod.id),
+				versionId: String(file.id),
+				versionNumber: file.displayName || mrpack.versionNumber,
+				name: mod.name || mrpack.name,
+				iconUrl: mod.logo?.thumbnailUrl ?? mod.logo?.url ?? null
+			}),
+			blockedCount: blocked.length
+		}
+	};
+}
+
 export type ImportOptions = {
+	source?: ModSource;
+	projectId?: string;
 	versionId: string;
 	name: string;
 	port: number;
@@ -149,9 +220,14 @@ export type ImportOptions = {
  * background (a pack can mean hundreds of downloads). Progress shows in the instance list.
  */
 export async function startImport(opts: ImportOptions) {
-	const pack = await loadModpack(opts.versionId);
+	const source: ModSource = opts.source ?? 'modrinth';
+	const pack =
+		source === 'curseforge'
+			? await loadCurseForgeModpack(opts.projectId ?? '', opts.versionId)
+			: await loadModpack(opts.versionId);
 	const { summary } = pack;
 	return startImportLoaded(pack, opts, {
+		packSource: source,
 		packProjectId: summary.projectId,
 		packVersionId: summary.versionId,
 		packVersionNumber: summary.versionNumber,
@@ -163,7 +239,7 @@ export async function startImport(opts: ImportOptions) {
 /** The same, for a pack already in memory; `origin` is what the instance records about where it came from. */
 export async function startImportLoaded(
 	pack: LoadedPack,
-	opts: Omit<ImportOptions, 'versionId'>,
+	opts: Omit<ImportOptions, 'versionId' | 'source' | 'projectId'>,
 	origin: Partial<NewInstance>,
 	/** last step of the install, while it still holds the new instance */
 	afterInstall?: (instanceId: number, progress: jobs.Report) => Promise<void>
@@ -188,19 +264,49 @@ export async function startImportLoaded(
 		row.id,
 		'install',
 		async (tools) => {
-			await finishImport(row, pack, tools);
+			const res = await finishImport(row, pack, tools);
 			await afterInstall?.(row.id, tools.progress);
+			return res;
 		},
 		{ what: 'modpack import' }
 	);
 	return started.row;
 }
 
+/** Records CurseForge pack mods directly from resolved metadata without extra fingerprint calls. */
+export function trackCurseForgeMods(
+	instanceId: number,
+	files: IndexFile[],
+	tracked: Map<string, CfTrackedMod>
+) {
+	const seen = new Set<string>();
+	const rows: ReturnType<typeof modRow>[] = [];
+	for (const file of files) {
+		if (!/^(mods|plugins)\//.test(file.path) || !file.path.endsWith('.jar')) continue;
+		const meta = tracked.get(file.path);
+		if (!meta || seen.has(meta.projectId)) continue;
+		seen.add(meta.projectId);
+		rows.push(
+			modRow({
+				instanceId,
+				source: 'curseforge',
+				projectId: meta.projectId,
+				version: { id: meta.fileId, version_number: meta.versionNumber },
+				project: { title: meta.title, icon_url: meta.iconUrl },
+				file: file.path,
+				url: meta.projectUrl,
+				hash: String(meta.fingerprint)
+			})
+		);
+	}
+	addNewMods(rows);
+}
+
 async function finishImport(
 	row: typeof instances.$inferSelect,
 	pack: LoadedPack,
 	{ progress }: jobs.InstallTools
-) {
+): Promise<jobs.InstallResult | void> {
 	const server = serverDir(row.id);
 	progress('Installing the server');
 	await installBase(row, progress);
@@ -211,11 +317,23 @@ async function finishImport(
 	const overrides = await extractOverrides(pack.mrpack, server);
 
 	progress('Recording mods');
-	await trackMods(row.id, pack.mrpack.files);
+	if (pack.curseforgeTracked) {
+		trackCurseForgeMods(row.id, pack.mrpack.files, pack.curseforgeTracked);
+	} else {
+		await trackMods(row.id, pack.mrpack.files);
+	}
 	writeManifest(row.id, {
 		files: await packFileHashes(server, pack.mrpack.files),
 		overrides
 	});
+
+	if (pack.blocked?.length) {
+		writePendingFiles(row.id, { kind: 'install', files: pack.blocked });
+		return {
+			finalState: 'needs_files',
+			installMessage: `${pack.blocked.length} CurseForge ${pack.blocked.length === 1 ? 'file needs' : 'files need'} manual upload`
+		};
+	}
 }
 
 export async function downloadFiles(server: string, files: IndexFile[], progress: jobs.Report) {
@@ -319,7 +437,51 @@ export async function trackMods(instanceId: number, files: IndexFile[]) {
 	addNewMods(rows);
 }
 
-export async function searchModpacks(query: string, limit: number) {
+const MAX_CF_PAGE_SIZE = 50;
+
+export async function searchModpacks(query: string, limit: number, source: ModSource = 'modrinth') {
+	if (source === 'curseforge') {
+		const hits: {
+			project_id: string;
+			slug: string;
+			title: string;
+			description: string;
+			icon_url: string | null;
+			author: string;
+			downloads: number;
+			categories: string[];
+			client_side: string | null;
+			server_side: string | null;
+		}[] = [];
+		let total = 0;
+		for (let index = 0; index < limit; index += MAX_CF_PAGE_SIZE) {
+			const pageSize = Math.min(MAX_CF_PAGE_SIZE, limit - index);
+			const res = await curseforge.searchMods({
+				query,
+				classId: CF_CLASS.modpacks,
+				index,
+				pageSize
+			});
+			total = res.pagination.totalCount;
+			hits.push(
+				...res.data.map((m) => ({
+					project_id: String(m.id),
+					slug: m.slug,
+					title: m.name,
+					description: m.summary,
+					icon_url: m.logo?.thumbnailUrl ?? m.logo?.url ?? null,
+					author: m.authors[0]?.name ?? 'Unknown',
+					downloads: m.downloadCount,
+					categories: m.categories.map((c) => c.slug),
+					client_side: null,
+					server_side: null
+				}))
+			);
+			if (hits.length >= total || res.data.length < pageSize) break;
+		}
+		return { hits, total };
+	}
+
 	const res = await modrinth.searchProjects({
 		query,
 		loaders: [],
@@ -338,8 +500,25 @@ export type ModpackVersion = {
 	loaders: string[];
 };
 
+const KNOWN_LOADERS = new Set(['fabric', 'quilt', 'forge', 'neoforge']);
+
 /** All versions of a modpack, newest first. */
-export async function listModpackVersions(projectId: string): Promise<ModpackVersion[]> {
+export async function listModpackVersions(
+	projectId: string,
+	source: ModSource = 'modrinth'
+): Promise<ModpackVersion[]> {
+	if (source === 'curseforge') {
+		const res = await curseforge.getModFiles(parseCurseForgeId(projectId), { pageSize: 50 });
+		return [...res.data]
+			.sort((a, b) => b.fileDate.localeCompare(a.fileDate))
+			.map((f) => {
+				const loaders = f.gameVersions
+					.map((g) => g.toLowerCase())
+					.filter((g) => KNOWN_LOADERS.has(g));
+				const gameVersions = f.gameVersions.filter((g) => /^\d+\.\d+/.test(g));
+				return { ...curseforgeVersionChoice(f), gameVersions, loaders };
+			});
+	}
 	return (await modrinth.listVersions(projectId, [])).map((v) => ({
 		...versionChoice(v),
 		gameVersions: v.game_versions,
@@ -348,16 +527,30 @@ export async function listModpackVersions(projectId: string): Promise<ModpackVer
 }
 
 /** What importing this version would do, without creating anything. */
-export async function previewModpack(versionId: string): Promise<ModpackSummary> {
+export async function previewModpack(
+	versionId: string,
+	source: ModSource = 'modrinth',
+	projectId?: string
+): Promise<ModpackSummary> {
+	if (source === 'curseforge') {
+		if (!projectId) throw new Error('Missing CurseForge project id');
+		return (await loadCurseForgeModpack(projectId, versionId)).summary;
+	}
 	return (await loadModpack(versionId)).summary;
 }
 
-/** Fills in the icon of modpack instances created before it was kept; returns how many it filled. */
+/** Fills in the icon of Modrinth modpack instances created before it was kept; returns how many it filled. */
 export async function backfillPackIcons() {
 	const missing = db
 		.select()
 		.from(instances)
-		.where(and(isNotNull(instances.packProjectId), isNull(instances.packIconUrl)))
+		.where(
+			and(
+				isNotNull(instances.packProjectId),
+				isNull(instances.packIconUrl),
+				or(isNull(instances.packSource), eq(instances.packSource, 'modrinth'))
+			)
+		)
 		.all();
 	if (!missing.length) return 0;
 	const projects = await modrinth.getProjects([...new Set(missing.map((i) => i.packProjectId!))]);

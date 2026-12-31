@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { Badge } from '#lib/components/ui/badge/index.js';
 
-	type Tone = 'success' | 'info' | 'muted' | 'danger';
+	type Tone = 'success' | 'info' | 'warning' | 'muted' | 'danger';
 
 	const states: Record<string, { tone: Tone; label: string }> = {
 		running: { tone: 'success', label: 'Running' },
 		starting: { tone: 'info', label: 'Starting' },
 		stopping: { tone: 'info', label: 'Stopping' },
 		installing: { tone: 'info', label: 'Installing' },
+		needs_files: { tone: 'warning', label: 'Needs files' },
 		failed: { tone: 'danger', label: 'Failed' },
 		stopped: { tone: 'muted', label: 'Stopped' },
 		exited: { tone: 'muted', label: 'Stopped' }
