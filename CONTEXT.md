@@ -46,12 +46,12 @@ _Avoid_: loader version (when talking to users)
 A file a modded server loads from `mods/`. On Paper and Purpur the same idea is a **plugin**, in `plugins/`.
 
 **Side**:
-Where a mod runs, from its Modrinth project: client, server, or both. A client-only mod is useless on a server.
+Where a mod runs (client, server, or both), when the source reports it. A client-only mod is useless on a server.
 
 ## Packs
 
 **Modpack**:
-A pack published on Modrinth, installed as a whole: loader, Minecraft version, mods and configs.
+A pack published on Modrinth or CurseForge, installed as a whole: loader, Minecraft version, mods and configs.
 _Avoid_: Modrinth pack (in the UI)
 
 **Pack**:
@@ -65,7 +65,7 @@ The number of a pack's saved state; every saved change adds one. A server made f
 Where an instance's server came from: a loader alone, a modpack, or a pack. Only a loader-only install can be retried; a pack's servers follow the pack for their loader and Minecraft version.
 
 **Server pack**:
-The one resource pack a server offers its players, by Modrinth URL.
+The one resource pack a server offers its players, by URL from Modrinth or CurseForge.
 _Avoid_: texture pack, resource pack (when the server's chosen one is meant)
 
 ## Work on an instance
