@@ -66,12 +66,14 @@ export const installMod = command(
 	async ({ id: instanceId, projectId, versionId, source }) => {
 		requirePermission(instanceId, 'mods');
 		const result = await userFacing(() => mods.install(instanceId, projectId, versionId, source));
-		record({
-			action: 'mod.install',
-			summary: `Installed ${result.installed.map((m) => `${m.title} ${m.version}`).join(', ')}`,
-			instanceId
-		});
-		await Promise.all([installedMods(instanceId).refresh(), modUpdates(instanceId).refresh()]);
+		if (result.installed.length) {
+			record({
+				action: 'mod.install',
+				summary: `Installed ${result.installed.map((m) => `${m.title} ${m.version}`).join(', ')}`,
+				instanceId
+			});
+			await Promise.all([installedMods(instanceId).refresh(), modUpdates(instanceId).refresh()]);
+		}
 		return result;
 	}
 );
@@ -107,8 +109,10 @@ export const updateMod = command(
 		requirePermission(instanceId, 'mods');
 		const title = titleOf(instanceId, modId);
 		const result = await userFacing(() => mods.update(instanceId, modId, versionId));
-		record({ action: 'mod.update', summary: `Updated ${title}`, instanceId });
-		await Promise.all([installedMods(instanceId).refresh(), modUpdates(instanceId).refresh()]);
+		if (result.installed.length) {
+			record({ action: 'mod.update', summary: `Updated ${title}`, instanceId });
+			await Promise.all([installedMods(instanceId).refresh(), modUpdates(instanceId).refresh()]);
+		}
 		return result;
 	}
 );
