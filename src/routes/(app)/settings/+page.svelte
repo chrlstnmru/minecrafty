@@ -6,8 +6,15 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import {
+		clearCurseForgeKey,
+		curseforgeKeyInfo,
+		saveCurseForgeKey,
+		testCurseForgeKey
+	} from '#lib/settings.remote.js';
 	import {
 		checkForUpdates,
 		installUpdate,
@@ -17,6 +24,9 @@
 
 	const info = updateInfo();
 	const upd = $derived(info.current);
+	const cfInfo = curseforgeKeyInfo();
+	const cf = $derived(cfInfo.current);
+	let cfKeyInput = $state('');
 
 	// set once the owner asked for an update, until the panel comes back on the new version
 	let target = $state<string | null>(null);
@@ -66,6 +76,36 @@
 			await setUpdateChannel(channel);
 		} catch (e) {
 			toast.error(message(e, 'Could not change the update channel'));
+		}
+	}
+
+	async function saveCfKey() {
+		const trimmed = cfKeyInput.trim();
+		if (!trimmed) return;
+		try {
+			await saveCurseForgeKey({ key: trimmed });
+			cfKeyInput = '';
+			toast.success('CurseForge API key saved');
+		} catch (e) {
+			toast.error(message(e, 'Could not save the CurseForge API key'));
+		}
+	}
+
+	async function testCfKey() {
+		try {
+			await testCurseForgeKey({ key: cfKeyInput.trim() || undefined });
+			toast.success('CurseForge API key works');
+		} catch (e) {
+			toast.error(message(e, 'CurseForge API key check failed'));
+		}
+	}
+
+	async function clearCfKey() {
+		try {
+			await clearCurseForgeKey();
+			toast.success('Saved CurseForge API key removed');
+		} catch (e) {
+			toast.error(message(e, 'Could not clear the CurseForge API key'));
 		}
 	}
 
@@ -195,6 +235,73 @@
 
 				<div>
 					<Button variant="outline" disabled={updating} onClickPromise={check}>Check now</Button>
+				</div>
+			{/if}
+		</Card.Content>
+	</Card.Root>
+
+	<Card.Root class="max-w-2xl">
+		<Card.Header>
+			<div class="flex items-center justify-between gap-2">
+				<Card.Title>CurseForge</Card.Title>
+				{#if cf}
+					{#if cf.source === 'settings'}
+						<Badge>Configured</Badge>
+					{:else if cf.source === 'env'}
+						<Badge variant="secondary">From environment</Badge>
+					{:else}
+						<Badge variant="outline">Not set</Badge>
+					{/if}
+				{/if}
+			</div>
+			<Card.Description>
+				CurseForge requires an API key from the
+				<a
+					class="underline underline-offset-4"
+					href="https://console.curseforge.com/"
+					target="_blank"
+					rel="noreferrer"
+				>
+					CurseForge console
+				</a>. You can save it here or pass it in <code>MINECRAFTY_CURSEFORGE_KEY</code>.
+			</Card.Description>
+		</Card.Header>
+		<Card.Content class="grid gap-3">
+			{#if !cf}
+				<p class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />Loading…</p>
+			{:else}
+				<div class="grid gap-2">
+					<label class="text-sm font-medium" for="curseforge-api-key">API key</label>
+					<Input
+						id="curseforge-api-key"
+						type="password"
+						autocomplete="off"
+						bind:value={cfKeyInput}
+						placeholder={
+							cf.configured
+								? 'Enter a new key to replace the current one'
+								: 'Paste your CurseForge API key'
+						}
+					/>
+					{#if cf.source === 'env'}
+						<p class="text-xs text-muted-foreground">
+							Currently using <code>MINECRAFTY_CURSEFORGE_KEY</code>. Saving a key here overrides
+							it.
+						</p>
+					{/if}
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<Button disabled={!cfKeyInput.trim()} onClickPromise={saveCfKey}>Save</Button>
+					<Button
+						variant="outline"
+						disabled={!cfKeyInput.trim() && !cf.configured}
+						onClickPromise={testCfKey}
+					>
+						Test
+					</Button>
+					{#if cf.source === 'settings'}
+						<Button variant="outline" onClickPromise={clearCfKey}>Clear</Button>
+					{/if}
 				</div>
 			{/if}
 		</Card.Content>
