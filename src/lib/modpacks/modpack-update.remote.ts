@@ -6,6 +6,7 @@ import {
 	previewModpackUpdate,
 	startModpackUpdate
 } from '#lib/modpacks/server/modpack-update.js';
+import { readPendingFiles, skipPendingFiles } from '#lib/modpacks/server/pending-files.js';
 import { idSchema } from '#lib/schemas/common.js';
 import { record } from '#lib/server/audit.js';
 import { requirePermission } from '#lib/server/auth.js';
@@ -49,3 +50,21 @@ export const updateModpack = command(
 		return { versionNumber: plan.versionNumber };
 	}
 );
+
+/** CurseForge files with third-party downloads disabled that are still needed to finish setup. */
+export const pendingModpackFiles = query(idSchema, async (instanceId) => {
+	requirePermission(instanceId, 'modpack');
+	return readPendingFiles(instanceId);
+});
+
+/** Finishes setup without the remaining blocked CurseForge files. */
+export const skipPendingModpackFiles = command(idSchema, async (instanceId) => {
+	requirePermission(instanceId, 'modpack');
+	await userFacing(async () => skipPendingFiles(instanceId));
+	record({
+		action: 'modpack.manual-skip',
+		summary: 'Finished modpack setup without remaining manual CurseForge files',
+		instanceId
+	});
+	await pendingModpackFiles(instanceId).refresh();
+});

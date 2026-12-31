@@ -146,6 +146,7 @@
 		{#each instances ?? [] as inst (inst.id)}
 			{const settled = $derived(settling.has(inst.id) && inst.installState === 'ready')}
 			{const installing = $derived(inst.installState === 'installing' || settled)}
+			{const needsFiles = $derived(inst.installState === 'needs_files')}
 			{const failed = $derived(inst.installState === 'failed')}
 			{const active = $derived(inst.state === 'running' || inst.state === 'stopping')}
 			{const progress = $derived(installing ? (jobs.current?.[inst.id] ?? inst.progress) : null)}
@@ -163,7 +164,17 @@
 						</div>
 					</div>
 					<Card.Action>
-						<StatusPill state={installing ? 'installing' : failed ? 'failed' : inst.state} />
+						<StatusPill
+							state={
+								installing
+									? 'installing'
+									: needsFiles
+										? 'needs_files'
+										: failed
+											? 'failed'
+											: inst.state
+							}
+						/>
 					</Card.Action>
 				</Card.Header>
 				{#if failed}
@@ -229,7 +240,11 @@
 									<PlayerStopFilledIcon />Stop
 								</Button>
 							{:else if control}
-								<Button size="sm" onClickPromise={() => run(startInstance, inst.id)}>
+								<Button
+									size="sm"
+									disabled={needsFiles}
+									onClickPromise={() => run(startInstance, inst.id)}
+								>
 									<PlayerPlayFilledIcon />Start
 								</Button>
 							{/if}

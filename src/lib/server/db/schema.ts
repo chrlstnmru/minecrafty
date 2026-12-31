@@ -43,11 +43,12 @@ export const instances = sqliteTable('instances', {
 	autoStart: integer('auto_start', { mode: 'boolean' }).notNull().default(false),
 	eulaAccepted: integer('eula_accepted', { mode: 'boolean' }).notNull().default(false),
 	// a modpack import installs in the background; the instance cannot start until it is ready
-	installState: text('install_state', { enum: ['ready', 'installing', 'failed'] })
+	installState: text('install_state', { enum: ['ready', 'installing', 'failed', 'needs_files'] })
 		.notNull()
 		.default('ready'),
 	installMessage: text('install_message'),
-	// set for an instance created from a Modrinth modpack, so it can be updated from that pack
+	// set for an instance created from a Modrinth or CurseForge modpack, so it can be updated
+	packSource: text('pack_source', { enum: ['modrinth', 'curseforge'] }),
 	packProjectId: text('pack_project_id'),
 	packVersionId: text('pack_version_id'),
 	packVersionNumber: text('pack_version_number'),

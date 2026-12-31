@@ -45,12 +45,18 @@ export type UpdateTools = {
 	commit(): void;
 };
 
+export type InstallResult = {
+	finalState?: 'ready' | 'needs_files';
+	installMessage?: string | null;
+};
+
 export type UpdateResult = {
 	/** the instance columns the update changes */
 	set: Partial<NewInstance>;
 	message: string;
 	/** extra lines worth showing, such as the files an update left alone */
 	details?: string[];
+	finalState?: 'ready' | 'needs_files';
 };
 
 type Held = { job: JobKind; progress: Progress | null };
@@ -162,6 +168,10 @@ function checkNow(id: number, action: Action, self?: Held): Instance {
 	if (action !== 'install' && inst.installState === 'installing') throw new Error(BUSY.install);
 	if (rule.ready && inst.installState === 'failed')
 		throw new Error(`The install failed: ${inst.installMessage ?? 'unknown error'}`);
+	if (rule.ready && inst.installState === 'needs_files')
+		throw new Error(
+			'Upload the missing CurseForge files before starting, updating, or backing up this server.'
+		);
 	if (action === 'restore' && inst.installState === 'failed' && !wasInstalled(id))
 		throw new Error('The install failed, so there is nothing to restore into');
 	return inst;
@@ -256,7 +266,7 @@ function markFailed(id: number, message: string) {
 export function start(
 	id: number,
 	kind: 'install',
-	work: (tools: InstallTools) => Promise<void>,
+	work: (tools: InstallTools) => Promise<InstallResult | void>,
 	opts?: { what?: string }
 ): Promise<{ row: Instance; finished: Promise<void> }>;
 export function start(
@@ -268,7 +278,7 @@ export function start(
 export async function start(
 	id: number,
 	kind: 'install' | 'update',
-	work: (tools: UpdateTools) => Promise<UpdateResult | void>,
+	work: (tools: UpdateTools) => Promise<UpdateResult | InstallResult | void>,
 	opts: { what?: string; audit?: 'loader' | 'modpack' } = {}
 ) {
 	const actor = currentActor();
@@ -297,22 +307,26 @@ export async function start(
 					committed = true;
 				}
 			});
+			const updateResult = result && 'set' in result ? result : undefined;
+			const finalState = result?.finalState ?? 'ready';
+			const installMessage =
+				result && 'installMessage' in result ? (result.installMessage ?? null) : null;
 			const done = db
 				.update(instances)
-				.set({ ...result?.set, installState: 'ready', installMessage: null })
+				.set({ ...updateResult?.set, installState: finalState, installMessage })
 				.where(eq(instances.id, id))
 				.returning()
 				.get();
 			writeInstanceMeta(done);
-			if (result && opts.audit) {
+			if (updateResult && opts.audit) {
 				outcomes.set(id, {
 					ok: true,
-					message: result.message,
-					details: result.details,
+					message: updateResult.message,
+					details: updateResult.details,
 					at: Date.now()
 				});
 				record(
-					{ action: `${opts.audit}.update.done`, summary: result.message, instanceId: id },
+					{ action: `${opts.audit}.update.done`, summary: updateResult.message, instanceId: id },
 					actor
 				);
 			}

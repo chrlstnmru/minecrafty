@@ -3,7 +3,7 @@ import { invalid } from '@sveltejs/kit';
 import * as v from 'valibot';
 
 import * as modpacks from '#lib/modpacks/server/modpacks.js';
-import { projectIdSchema } from '#lib/schemas/common.js';
+import { modSourceSchema, projectIdSchema } from '#lib/schemas/common.js';
 import { importModpackSchema } from '#lib/schemas/modpack.js';
 import { record } from '#lib/server/audit.js';
 import { requirePanel } from '#lib/server/auth.js';
@@ -13,25 +13,36 @@ import { portConflict } from '#lib/server/instances.js';
 export const searchModpacks = query(
 	v.object({
 		query: v.pipe(v.string(), v.maxLength(100)),
-		limit: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))
+		limit: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)),
+		source: v.optional(modSourceSchema, 'modrinth')
 	}),
-	async ({ query, limit }) => {
+	async ({ query, limit, source }) => {
 		requirePanel('instances.create');
-		return userFacing(() => modpacks.searchModpacks(query.trim(), limit));
+		return userFacing(() => modpacks.searchModpacks(query.trim(), limit, source));
 	}
 );
 
-export const modpackVersions = query(projectIdSchema, async (projectId) => {
-	requirePanel('instances.create');
-	return userFacing(() => modpacks.listModpackVersions(projectId));
-});
+export const modpackVersions = query(
+	v.object({
+		projectId: projectIdSchema,
+		source: v.optional(modSourceSchema, 'modrinth')
+	}),
+	async ({ projectId, source }) => {
+		requirePanel('instances.create');
+		return userFacing(() => modpacks.listModpackVersions(projectId, source));
+	}
+);
 
 /** Downloads (and caches) the pack to read it, so this can take a few seconds for a large one. */
 export const modpackPreview = query(
-	v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
-	async (versionId) => {
+	v.object({
+		versionId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+		source: v.optional(modSourceSchema, 'modrinth'),
+		projectId: v.optional(projectIdSchema)
+	}),
+	async ({ versionId, source, projectId }) => {
 		requirePanel('instances.create');
-		return userFacing(() => modpacks.previewModpack(versionId));
+		return userFacing(() => modpacks.previewModpack(versionId, source, projectId));
 	}
 );
 

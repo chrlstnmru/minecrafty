@@ -16,9 +16,16 @@ import { installServer, type Loader } from '#lib/server/loaders.js';
 import { mergeStaged } from '#lib/server/staged-install.js';
 
 import { readManifest, writeManifest, type PackManifest } from './modpack-manifest';
-import { downloadFiles, packFileHashes, trackMods, type LoadedPack } from './modpacks';
+import {
+	downloadFiles,
+	packFileHashes,
+	trackCurseForgeMods,
+	trackMods,
+	type LoadedPack
+} from './modpacks';
 import { safeJoin, type IndexFile } from './mrpack';
 import { packSourceOf, type ModpackInfo } from './pack-source';
+import { writePendingFiles, type PendingFile } from './pending-files';
 
 type Decision = 'nothing' | 'add' | 'update' | 'remove' | 'kept' | 'conflict';
 
@@ -272,10 +279,18 @@ export async function startModpackUpdate(
 
 			// the Mods tab follows the files: drop what changed or went, record what is new
 			forgetFiles(instanceId, [...plan.remove, ...plan.download.map((d) => d.file.path)]);
-			await trackMods(
-				instanceId,
-				plan.download.map((d) => d.file)
-			);
+			if (pack.curseforgeTracked) {
+				trackCurseForgeMods(
+					instanceId,
+					plan.download.map((d) => d.file),
+					pack.curseforgeTracked
+				);
+			} else {
+				await trackMods(
+					instanceId,
+					plan.download.map((d) => d.file)
+				);
+			}
 			for (const { file } of plan.download.filter((d) => d.disabled))
 				setFileEnabled(instanceId, file.path, false);
 
@@ -287,6 +302,17 @@ export async function startModpackUpdate(
 			};
 			writeManifest(instanceId, manifest);
 
+			const pendingBlocked: PendingFile[] = [];
+			for (const item of pack.blocked ?? []) {
+				const cur = onDisk(server, item.path);
+				const curHash = cur ? await hashFile(join(server, cur)) : null;
+				if (item.sha1 && curHash === item.sha1.toLowerCase()) continue;
+				pendingBlocked.push({ ...item, disabled: cur ? isDisabled(cur) : false });
+			}
+			if (pendingBlocked.length) {
+				writePendingFiles(instanceId, { kind: 'update', files: pendingBlocked });
+			}
+
 			const java = plan.loaderChange
 				? javaChoiceAfter(inst.javaMajor, await requiredJavaMajor(plan.mcVersion))
 				: { javaMajor: inst.javaMajor, note: '' };
@@ -294,7 +320,8 @@ export async function startModpackUpdate(
 			const parts = [
 				plan.download.length ? `${plan.download.length} files downloaded` : null,
 				plan.remove.length ? `${plan.remove.length} removed` : null,
-				plan.writeConfigs.length ? `${plan.writeConfigs.length} configs updated` : null
+				plan.writeConfigs.length ? `${plan.writeConfigs.length} configs updated` : null,
+				pendingBlocked.length ? `${pendingBlocked.length} need manual upload` : null
 			].filter(Boolean);
 			return {
 				set: {
@@ -305,6 +332,7 @@ export async function startModpackUpdate(
 					packName: plan.name,
 					packIconUrl: pack.summary.iconUrl
 				},
+				finalState: pendingBlocked.length ? 'needs_files' : 'ready',
 				message:
 					`Updated ${plan.name} from ${from} to ${plan.versionNumber}` +
 					(parts.length ? `: ${parts.join(', ')}.` : '.') +

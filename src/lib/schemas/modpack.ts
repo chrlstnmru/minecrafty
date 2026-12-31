@@ -1,6 +1,10 @@
 import * as v from 'valibot';
 
+import { modSourceSchema } from './common';
+
 export const importModpackSchema = v.object({
+	source: v.optional(modSourceSchema, 'modrinth'),
+	projectId: v.optional(v.string()),
 	versionId: v.pipe(v.string(), v.minLength(1, 'Choose a modpack version')),
 	name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Enter a name'), v.maxLength(64)),
 	port: v.pipe(

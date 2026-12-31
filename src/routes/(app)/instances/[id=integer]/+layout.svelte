@@ -8,6 +8,7 @@
 	import SkullIcon from '@tabler/icons-svelte/icons/skull';
 	import { toast } from 'svelte-sonner';
 
+	import ModpackPendingFiles from '#lib/components/modpack-pending-files.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import StatusPill from '#lib/components/status-pill.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -83,9 +84,11 @@
 	const startHint = $derived(
 		installState === 'installing'
 			? 'Installing…'
-			: installState === 'failed'
-				? 'Install failed'
-				: 'Start the server'
+			: installState === 'needs_files'
+				? 'Upload the missing CurseForge files first'
+				: installState === 'failed'
+					? 'Install failed'
+					: 'Start the server'
 	);
 
 	async function run(action: (id: number) => Promise<void>) {
@@ -123,7 +126,17 @@
 						: undefined
 				}
 			>
-				{#snippet badge()}<StatusPill state={status} />{/snippet}
+				{#snippet badge()}
+					<StatusPill
+						state={
+							installState === 'installing' ||
+							installState === 'needs_files' ||
+							installState === 'failed'
+								? installState
+								: status
+						}
+					/>
+				{/snippet}
 				{#snippet actions()}
 					{#if canControl}
 						<ButtonGroup.Root>
@@ -180,6 +193,10 @@
 			</Button>
 		{/each}
 	</nav>
+
+	{#if installState === 'needs_files' && granted.includes('modpack')}
+		<ModpackPendingFiles {id} />
+	{/if}
 
 	<!-- header and tabs stay put; the active module fills the rest and scrolls inside it. The
 	     padding and matching negative margin leave room for a card's 1px ring, which a scroll

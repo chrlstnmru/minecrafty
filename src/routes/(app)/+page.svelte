@@ -69,9 +69,11 @@
 				shown:
 					inst.installState === 'installing'
 						? 'installing'
-						: inst.installState === 'failed'
-							? 'failed'
-							: inst.state,
+						: inst.installState === 'needs_files'
+							? 'needs_files'
+							: inst.installState === 'failed'
+								? 'failed'
+								: inst.state,
 				cpu: s?.cpu ?? null,
 				rss: s?.rss ?? null,
 				disk: s?.diskBytes ?? null,
@@ -84,7 +86,11 @@
 
 	const running = $derived(rows.filter((r) => r.state === 'running' || r.state === 'stopping'));
 	const stopped = $derived(rows.filter((r) => r.shown === 'stopped' || r.shown === 'exited'));
-	const problems = $derived(rows.filter((r) => r.shown === 'failed' || r.shown === 'installing'));
+	const problems = $derived(
+		rows.filter(
+			(r) => r.shown === 'failed' || r.shown === 'installing' || r.shown === 'needs_files'
+		)
+	);
 	const playersOnline = $derived(running.reduce((n, r) => n + (r.players ?? 0), 0));
 	const serversMemory = $derived(running.reduce((n, r) => n + (r.rss ?? 0), 0));
 
@@ -99,7 +105,7 @@
 				: filter === 'stopped'
 					? r.shown === 'stopped' || r.shown === 'exited'
 					: filter === 'problems'
-						? r.shown === 'failed' || r.shown === 'installing'
+						? r.shown === 'failed' || r.shown === 'installing' || r.shown === 'needs_files'
 						: true
 		)
 	);
@@ -254,7 +260,15 @@
 			value="{running.length} of {rows.length} running"
 			hint={
 				problems.length
-					? `${problems.filter((r) => r.shown === 'installing').length} installing · ${problems.filter((r) => r.shown === 'failed').length} failed`
+					? [
+							`${problems.filter((r) => r.shown === 'installing').length} installing`,
+							problems.some((r) => r.shown === 'needs_files')
+								? `${problems.filter((r) => r.shown === 'needs_files').length} need files`
+								: null,
+							`${problems.filter((r) => r.shown === 'failed').length} failed`
+						]
+							.filter(Boolean)
+							.join(' · ')
 					: 'Nothing installing or failed'
 			}
 		/>

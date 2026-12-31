@@ -1,0 +1,212 @@
+/**
+ * CurseForge modpack zip reader (`manifest.json` + `overrides/`).
+ * Translates a CurseForge modpack into the panel's `Mrpack` representation plus a list of any
+ * files whose third-party downloads are disabled (`blocked`) and CurseForge tracking metadata.
+ */
+import { isAbsolute } from 'node:path';
+
+import type { Loader } from '#lib/server/loaders.js';
+
+import { curseforgeSha1, validateCurseForgeFileName } from '#lib/mods/server/curseforge-mods.js';
+import { safeEntryName } from '#lib/safe-entry-name.js';
+import * as curseforge from '#lib/server/curseforge.js';
+import { CF_CLASS, type CurseForgeFile, type CurseForgeMod } from '#lib/server/curseforge.js';
+import { Zip, type ZipEntry } from '#lib/server/zip.js';
+
+import type { IndexFile, Mrpack } from './mrpack';
+import type { PendingFile } from './pending-files';
+
+const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
+const MAX_EXTRACT_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_FILE_BYTES = 1024 * 1024 * 1024;
+
+type CfManifest = {
+	minecraft: {
+		version: string;
+		modLoaders?: { id: string; primary?: boolean }[];
+	};
+	manifestType?: string;
+	manifestVersion?: number;
+	name: string;
+	version?: string;
+	author?: string;
+	files?: { projectID: number; fileID: number; required?: boolean }[];
+	overrides?: string;
+};
+
+export type CfTrackedMod = {
+	projectId: string;
+	fileId: string;
+	title: string;
+	iconUrl: string | null;
+	projectUrl: string | null;
+	versionNumber: string;
+	fingerprint: number;
+};
+
+export type ResolvedCfPack = {
+	mrpack: Mrpack;
+	blocked: PendingFile[];
+	/** CurseForge metadata keyed by relative path (e.g. `mods/jei.jar`) for installed_mods tracking */
+	tracked: Map<string, CfTrackedMod>;
+};
+
+export type CfPackSource = Pick<typeof curseforge, 'getFiles' | 'getMods'>;
+
+const LOADER_PREFIX: [string, Loader][] = [
+	['neoforge-', 'neoforge'],
+	['forge-', 'forge'],
+	['fabric-', 'fabric'],
+	['quilt-', 'quilt']
+];
+
+export function parseCfLoader(id: string): { loader: Loader; loaderVersion: string } | null {
+	const lower = id.toLowerCase();
+	for (const [prefix, loader] of LOADER_PREFIX) {
+		if (lower.startsWith(prefix)) {
+			const loaderVersion = id.slice(prefix.length).trim();
+			if (loaderVersion) return { loader, loaderVersion };
+		}
+	}
+	return null;
+}
+
+function folderForClass(classId?: number): string {
+	if (classId === CF_CLASS.resourcePacks) return 'resourcepacks';
+	if (classId === CF_CLASS.plugins) return 'plugins';
+	return 'mods';
+}
+
+function readOverrides(zip: Zip, folder: string) {
+	const prefix = `${folder.replace(/^\/+|\/+$/g, '')}/`;
+	const found = new Map<string, ZipEntry>();
+	let total = 0;
+	for (const entry of zip.entries) {
+		if (entry.isDir || !entry.name.startsWith(prefix)) continue;
+		if (entry.size > MAX_FILE_BYTES) throw new Error(`${entry.name} is too large`);
+		total += entry.size;
+		if (total > MAX_EXTRACT_BYTES) throw new Error('The modpack unpacks to too much data');
+		const rel = entry.name.slice(prefix.length);
+		const safe = safeEntryName(rel.replaceAll('\\', '/'));
+		if (isAbsolute(rel) || !safe) throw new Error(`Refusing unsafe path "${rel}"`);
+		found.set(safe, entry);
+	}
+	return found;
+}
+
+export function readCfManifest(bytes: Uint8Array) {
+	const zip = new Zip(bytes);
+	const entry = zip.find('manifest.json');
+	if (!entry) throw new Error('This is not a CurseForge modpack (manifest.json is missing)');
+	if (entry.size > MAX_MANIFEST_BYTES) throw new Error('The modpack manifest is too large');
+	const manifest = JSON.parse(new TextDecoder().decode(zip.read(entry))) as CfManifest;
+	if (!manifest.minecraft?.version || !manifest.name)
+		throw new Error('The CurseForge modpack manifest is incomplete');
+
+	const primary =
+		manifest.minecraft.modLoaders?.find((l) => l.primary) ?? manifest.minecraft.modLoaders?.[0];
+	const parsed = primary ? parseCfLoader(primary.id) : null;
+	const overridesFolder = manifest.overrides?.trim() || 'overrides';
+	const overrides = readOverrides(zip, overridesFolder);
+
+	return {
+		manifest,
+		loader: parsed?.loader ?? ('vanilla' as Loader),
+		loaderVersion: parsed?.loaderVersion ?? null,
+		overrides,
+		read: (e: ZipEntry) => zip.read(e)
+	};
+}
+
+/**
+ * Reads a CurseForge modpack zip and resolves all listed mod/resource-pack files via CurseForge's
+ * batch endpoints, separating downloadable files from third-party-blocked files.
+ */
+export async function resolveCfPack(
+	bytes: Uint8Array,
+	source: CfPackSource = curseforge
+): Promise<ResolvedCfPack> {
+	const { manifest, loader, loaderVersion, overrides, read } = readCfManifest(bytes);
+	const entries = (manifest.files ?? []).filter((f) => f.required !== false);
+
+	const fileIds = entries.map((e) => e.fileID);
+	const modIds = entries.map((e) => e.projectID);
+
+	const [cfFiles, cfMods] = await Promise.all([
+		fileIds.length ? source.getFiles(fileIds) : Promise.resolve<CurseForgeFile[]>([]),
+		modIds.length ? source.getMods(modIds) : Promise.resolve<CurseForgeMod[]>([])
+	]);
+	const fileById = new Map(cfFiles.map((f) => [f.id, f]));
+	const modById = new Map(cfMods.map((m) => [m.id, m]));
+
+	const files: IndexFile[] = [];
+	const blocked: PendingFile[] = [];
+	const tracked = new Map<string, CfTrackedMod>();
+
+	for (const entry of entries) {
+		const cfFile = fileById.get(entry.fileID);
+		if (!cfFile) continue;
+		const cfMod = modById.get(entry.projectID);
+		const folder = folderForClass(cfMod?.classId);
+		const ext = folder === 'resourcepacks' ? '.zip' : '.jar';
+		const filename = validateCurseForgeFileName(cfFile, ext);
+		const path = `${folder}/${filename}`;
+		const sha1 = curseforgeSha1(cfFile);
+		const title = cfMod?.name ?? filename;
+		const versionNumber = cfFile.displayName || cfFile.fileName;
+		const iconUrl = cfMod?.logo?.thumbnailUrl ?? cfMod?.logo?.url ?? null;
+		const projectUrl = cfMod?.links?.websiteUrl ?? null;
+
+		if (cfFile.downloadUrl) {
+			files.push({
+				path,
+				hashes: sha1 ? { sha1 } : {},
+				downloads: [cfFile.downloadUrl],
+				fileSize: cfFile.fileLength
+			});
+			tracked.set(path, {
+				projectId: String(entry.projectID),
+				fileId: String(cfFile.id),
+				title,
+				iconUrl,
+				projectUrl,
+				versionNumber,
+				fingerprint: cfFile.fileFingerprint
+			});
+		} else {
+			blocked.push({
+				projectId: String(entry.projectID),
+				fileId: String(cfFile.id),
+				title,
+				fileName: filename,
+				path,
+				manualUrl: cfMod
+					? curseforge.manualDownloadUrl(cfMod.slug, cfFile.id, cfMod.classId)
+					: 'https://www.curseforge.com/minecraft/mc-mods',
+				fingerprint: cfFile.fileFingerprint,
+				sha1: sha1 ?? null,
+				projectUrl,
+				iconUrl,
+				versionNumber
+			});
+		}
+	}
+
+	const mrpack: Mrpack = {
+		name: manifest.name,
+		summary: '',
+		versionNumber: manifest.version ?? '1.0.0',
+		mcVersion: manifest.minecraft.version,
+		loader,
+		loaderVersion,
+		files,
+		overrides,
+		configs: (folders) => {
+			if (!folders.includes('overrides')) return new Map();
+			return new Map([...overrides].map(([rel, e]) => [`overrides/${rel}`, e]));
+		},
+		read
+	};
+
+	return { mrpack, blocked, tracked };
+}
