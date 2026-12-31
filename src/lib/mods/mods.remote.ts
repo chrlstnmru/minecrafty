@@ -4,6 +4,7 @@ import * as v from 'valibot';
 import * as mods from '#lib/mods/server/mods.js';
 import {
 	idSchema,
+	modSourceSchema,
 	projectIdSchema,
 	searchArgsSchema,
 	versionIdSchema
@@ -34,25 +35,37 @@ export const modUpdates = query(id, async (instanceId) => {
 	return userFacing(() => mods.checkUpdates(instanceId));
 });
 
-export const searchMods = query(searchArgsSchema, async ({ id: instanceId, query, limit }) => {
-	requirePermission(instanceId, 'mods');
-	return userFacing(() => mods.search(instanceId, query.trim(), limit));
-});
+export const searchMods = query(
+	searchArgsSchema,
+	async ({ id: instanceId, query, limit, source }) => {
+		requirePermission(instanceId, 'mods');
+		return userFacing(() => mods.search(instanceId, query.trim(), limit, source));
+	}
+);
 
 /** Versions of a project that run on this instance, for the version picker. */
 export const modVersions = query(
-	v.object({ id, projectId: projectIdSchema }),
-	async ({ id: instanceId, projectId }) => {
+	v.object({
+		id,
+		projectId: projectIdSchema,
+		source: v.optional(modSourceSchema, 'modrinth')
+	}),
+	async ({ id: instanceId, projectId, source }) => {
 		requirePermission(instanceId, 'mods');
-		return userFacing(() => mods.listModVersions(instanceId, projectId));
+		return userFacing(() => mods.listModVersions(instanceId, projectId, source));
 	}
 );
 
 export const installMod = command(
-	v.object({ id, projectId: projectIdSchema, versionId: versionIdSchema }),
-	async ({ id: instanceId, projectId, versionId }) => {
+	v.object({
+		id,
+		projectId: projectIdSchema,
+		versionId: versionIdSchema,
+		source: v.optional(modSourceSchema, 'modrinth')
+	}),
+	async ({ id: instanceId, projectId, versionId, source }) => {
 		requirePermission(instanceId, 'mods');
-		const result = await userFacing(() => mods.install(instanceId, projectId, versionId));
+		const result = await userFacing(() => mods.install(instanceId, projectId, versionId, source));
 		record({
 			action: 'mod.install',
 			summary: `Installed ${result.installed.map((m) => `${m.title} ${m.version}`).join(', ')}`,

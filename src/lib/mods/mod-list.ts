@@ -1,3 +1,5 @@
+import type { ModSource } from '#lib/schemas/common.js';
+
 /** What the installed-mod lists show and filter: one shape for an instance's mods and a pack's. */
 
 export type Side = string | null;
@@ -20,12 +22,20 @@ export type ModListItem = {
 	serverSide: Side;
 	/** false only for an instance's disabled jars; packs have no switch */
 	enabled: boolean;
-	/** whether Modrinth knows it, so it has versions, updates and a project page; otherwise it is Local */
+	/** whether Modrinth knows it; kept alongside `source` for Modrinth-only callers */
 	fromModrinth: boolean;
+	/** provider that tracks this item (null for local untracked jars) */
+	source?: ModSource | null;
+	/** external project page URL when the provider does not have a predictable id URL */
+	projectUrl?: string | null;
 	update?: { versionNumber: string };
 	/** a role this item has in the list, shown next to its name */
 	tag?: { label: string; title: string };
 };
+
+/** Whether the panel tracks this item through a provider (Modrinth or CurseForge). */
+export const isTracked = (item: Pick<ModListItem, 'fromModrinth' | 'source'>) =>
+	item.fromModrinth || item.source === 'curseforge';
 
 export type SideTag = 'server' | 'client';
 
@@ -46,7 +56,7 @@ const inFilter: Record<ModFilter, (item: ModListItem) => boolean> = {
 	updates: (item) => !!item.update,
 	disabled: (item) => !item.enabled,
 	'client-only': (item) => item.serverSide === 'unsupported',
-	local: (item) => !item.fromModrinth
+	local: (item) => !isTracked(item)
 };
 
 export function countByFilter(items: ModListItem[]): Record<ModFilter, number> {

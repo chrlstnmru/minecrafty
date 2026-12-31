@@ -2,6 +2,7 @@
 	import PackageOffIcon from '@tabler/icons-svelte/icons/package-off';
 
 	import type { Catalog } from '#lib/catalog.js';
+	import type { ModSource } from '#lib/schemas/common.js';
 
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -12,6 +13,7 @@
 	let {
 		open = $bindable(false),
 		catalog,
+		source = 'modrinth',
 		projectId,
 		title,
 		noun,
@@ -20,6 +22,7 @@
 	}: {
 		open?: boolean;
 		catalog: Catalog;
+		source?: ModSource;
 		projectId: string;
 		title: string;
 		noun: string;
@@ -28,12 +31,12 @@
 		onSelect: (versionId: string) => Promise<void>;
 	} = $props();
 
-	// only ask Modrinth once the sheet has been opened, and keep the list through the close animation
+	// only ask the catalog once the sheet has been opened, and keep the list through the close animation
 	let asked = $state(false);
 	$effect(() => {
 		if (open) asked = true;
 	});
-	const versions = $derived(asked ? catalog.versions(projectId) : null);
+	const versions = $derived(asked ? catalog.versions(projectId, source) : null);
 
 	const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 	const typeVariant = { release: 'mint', beta: 'amber', alpha: 'amber' } as const;

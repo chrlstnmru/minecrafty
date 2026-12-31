@@ -2,9 +2,15 @@ import { command, query } from '$app/server';
 import * as v from 'valibot';
 
 import { record } from '#lib/server/audit.js';
-import { requireOwner } from '#lib/server/auth.js';
+import { requireOwner, requireUser } from '#lib/server/auth.js';
 import * as curseforge from '#lib/server/curseforge.js';
 import { userFacing } from '#lib/server/http.js';
+
+/** Whether CurseForge is ready to use, without revealing the key. */
+export const hasCurseForgeKey = query(() => {
+	requireUser();
+	return curseforge.curseForgeKeyStatus().configured;
+});
 
 /** Owner view of CurseForge key status (settings vs environment fallback). */
 export const curseforgeKeyInfo = query(() => {
@@ -18,7 +24,7 @@ export const saveCurseForgeKey = command(
 		requireOwner();
 		await userFacing(async () => curseforge.setCurseForgeKey(key));
 		record({ action: 'panel.curseforge-key', summary: 'Updated the CurseForge API key' });
-		await curseforgeKeyInfo().refresh();
+		await Promise.all([curseforgeKeyInfo().refresh(), hasCurseForgeKey().refresh()]);
 	}
 );
 
@@ -26,7 +32,7 @@ export const clearCurseForgeKey = command(async () => {
 	requireOwner();
 	curseforge.clearCurseForgeKey();
 	record({ action: 'panel.curseforge-key', summary: 'Cleared the CurseForge API key' });
-	await curseforgeKeyInfo().refresh();
+	await Promise.all([curseforgeKeyInfo().refresh(), hasCurseForgeKey().refresh()]);
 });
 
 /** Tests a candidate key or, when omitted, the currently configured key. */

@@ -2,7 +2,10 @@ import { and, eq } from 'drizzle-orm';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { ModSource } from '#lib/schemas/common.js';
+
 import { modSupport } from '#lib/mods/mod-support.js';
+import * as curseforge from '#lib/server/curseforge.js';
 import { db } from '#lib/server/db/index.js';
 import { installedMods } from '#lib/server/db/schema.js';
 import { downloadFile } from '#lib/server/download.js';
@@ -10,6 +13,17 @@ import { assertWritable, run, type Report } from '#lib/server/instance-jobs.js';
 import { getInstance, serverDir, type Instance } from '#lib/server/instances.js';
 import * as modrinth from '#lib/server/modrinth.js';
 
+import {
+	checkCurseForgeUpdates,
+	compatibleCurseForgeFiles,
+	curseforgeSha1,
+	curseforgeVersionChoice,
+	parseCurseForgeId,
+	planCurseForgeMods,
+	resolveCurseForgeFile,
+	searchCurseForge,
+	validateCurseForgeFileName
+} from './curseforge-mods';
 import {
 	disabledPath,
 	enabledPath,
@@ -53,16 +67,28 @@ export function listInstalled(instanceId: number) {
 		.map((row) => ({ ...row, enabled: !isDisabled(row.file) }));
 }
 
-export async function search(instanceId: number, query: string, limit: number) {
+export async function search(
+	instanceId: number,
+	query: string,
+	limit: number,
+	source: ModSource = 'modrinth'
+) {
 	const inst = instanceRow(instanceId);
-	return searchTarget(modTarget(inst), query, limit);
+	const target = modTarget(inst);
+	return source === 'curseforge'
+		? searchCurseForge(target, query, limit)
+		: searchTarget(target, query, limit);
 }
 
 /** Which versions to install: the requested project plus every required dependency not installed yet. */
 function plan(inst: Instance, projectId: string, rootVersion?: modrinth.ModrinthVersion) {
 	return planMods(
 		modTarget(inst),
-		new Set(listInstalled(inst.id).map((m) => m.projectId)),
+		new Set(
+			listInstalled(inst.id)
+				.filter((m) => m.source === 'modrinth')
+				.map((m) => m.projectId)
+		),
 		projectId,
 		{ root: rootVersion }
 	);
@@ -135,18 +161,128 @@ async function apply(
 	};
 }
 
-/** Every version of a project that runs on this instance, newest first. */
-export async function listModVersions(instanceId: number, projectId: string) {
-	const inst = instanceRow(instanceId);
-	return (await compatibleVersions(modTarget(inst), projectId)).map(versionChoice);
+/** Downloads planned CurseForge files and records them, cleaning up on failure. */
+async function applyCurseForge(
+	inst: Instance,
+	{ planned, skipped }: Awaited<ReturnType<typeof planCurseForgeMods>>,
+	progress: Report,
+	replacing?: InstalledMod
+) {
+	const modIds = [...planned.keys(), ...skipped].map(parseCurseForgeId);
+	const projects = new Map((await curseforge.getMods(modIds)).map((m) => [String(m.id), m]));
+	const folder = modSupport(inst.loader).folder;
+	mkdirSync(join(serverDir(inst.id), folder), { recursive: true });
+
+	const written: string[] = [];
+	const rows: ReturnType<typeof modRow>[] = [];
+	try {
+		for (const [id, { file, dependencyOf }] of planned) {
+			const filename = validateCurseForgeFileName(file);
+			const rel = `${folder}/${filename}`;
+			const dest = join(serverDir(inst.id), rel);
+			if (
+				rel !== replacing?.file &&
+				((await Bun.file(dest).exists()) || (await Bun.file(disabledPath(dest)).exists()))
+			)
+				throw new Error(`${rel} already exists`);
+
+			const project = projects.get(id);
+			const title = project?.name ?? filename;
+			const url = file.downloadUrl ?? (await curseforge.getFileDownloadUrl(file.modId, file.id));
+			if (!url) {
+				const manual = project
+					? curseforge.manualDownloadUrl(project.slug, file.id, project.classId)
+					: null;
+				throw new Error(
+					manual
+						? `"${title}" has third-party downloads disabled on CurseForge. Download it manually from ${manual}`
+						: `"${title}" has third-party downloads disabled on CurseForge.`
+				);
+			}
+
+			const sha1 = curseforgeSha1(file);
+			const label = `Downloading ${title}`;
+			progress(label);
+			await downloadFile(
+				dest,
+				{ url, hash: sha1 ? { algo: 'sha1', value: sha1 } : undefined },
+				(done, total) => progress(label, { done, total, bytes: true })
+			);
+			written.push(dest);
+			rows.push(
+				modRow({
+					instanceId: inst.id,
+					source: 'curseforge',
+					projectId: id,
+					version: { id: String(file.id), version_number: file.displayName || file.fileName },
+					project: project
+						? {
+								title: project.name,
+								icon_url: project.logo?.thumbnailUrl ?? project.logo?.url ?? null
+							}
+						: undefined,
+					file: rel,
+					url: project?.links?.websiteUrl ?? null,
+					hash: String(file.fileFingerprint),
+					dependencyOf: replacing?.projectId === id ? replacing.dependencyOf : dependencyOf
+				})
+			);
+		}
+	} catch (e) {
+		const keep = replacing ? join(serverDir(inst.id), replacing.file) : null;
+		for (const f of written) if (f !== keep) rmSync(f, { force: true });
+		throw e;
+	}
+
+	saveMods(rows, replacing);
+	if (replacing && !rows.some((r) => r.file === replacing.file))
+		rmSync(join(serverDir(inst.id), replacing.file), { force: true });
+
+	return {
+		installed: rows.map((r) => ({ title: r.title, version: r.versionNumber })),
+		skipped: skipped.map((id) => projects.get(id)?.name ?? id)
+	};
 }
 
-export async function install(instanceId: number, projectId: string, versionId?: string) {
+/** Every version of a project that runs on this instance, newest first. */
+export async function listModVersions(
+	instanceId: number,
+	projectId: string,
+	source: ModSource = 'modrinth'
+) {
+	const inst = instanceRow(instanceId);
+	const target = modTarget(inst);
+	return source === 'curseforge'
+		? (await compatibleCurseForgeFiles(target, projectId)).map(curseforgeVersionChoice)
+		: (await compatibleVersions(target, projectId)).map(versionChoice);
+}
+
+export async function install(
+	instanceId: number,
+	projectId: string,
+	versionId?: string,
+	source: ModSource = 'modrinth'
+) {
 	instanceRow(instanceId);
 	return run(instanceId, 'write', async (inst, { progress }) => {
-		if (listInstalled(instanceId).some((m) => m.projectId === projectId))
+		const installed = listInstalled(instanceId);
+		if (installed.some((m) => m.source === source && m.projectId === projectId))
 			throw new Error('Already installed');
 		progress('Finding the mod and what it needs');
+		if (source === 'curseforge') {
+			const target = modTarget(inst);
+			const chosen = versionId
+				? await resolveCurseForgeFile(target, projectId, versionId)
+				: undefined;
+			const have = new Set(
+				installed.filter((m) => m.source === 'curseforge').map((m) => m.projectId)
+			);
+			return applyCurseForge(
+				inst,
+				await planCurseForgeMods(target, have, projectId, { root: chosen }),
+				progress
+			);
+		}
 		const chosen = versionId
 			? await resolveVersion(modTarget(inst), projectId, versionId)
 			: undefined;
@@ -160,30 +296,61 @@ export type ModUpdate = {
 	versionNumber: string;
 };
 
-/** Newer releases for the installed Modrinth mods, found by file hash in a single request. */
+/** Newer releases for installed Modrinth and CurseForge mods. */
 export async function checkUpdates(instanceId: number): Promise<ModUpdate[]> {
 	const inst = instanceRow(instanceId);
-	const rows = listInstalled(instanceId).filter((m) => m.source === 'modrinth' && m.hash);
-	const latest = await latestVersions(
-		modTarget(inst),
-		rows.map((r) => r.hash!)
-	);
-	return rows.flatMap((row) => {
-		const v = latest[row.hash!];
+	const target = modTarget(inst);
+	const installed = listInstalled(instanceId);
+	const mrRows = installed.filter((m) => m.source === 'modrinth' && m.hash);
+	const cfRows = installed.filter((m) => m.source === 'curseforge');
+
+	const [mrLatest, cfUpdates] = await Promise.all([
+		latestVersions(
+			target,
+			mrRows.map((r) => r.hash!)
+		),
+		cfRows.length && curseforge.curseForgeKeyStatus().configured
+			? checkCurseForgeUpdates(target, cfRows)
+			: Promise.resolve<ModUpdate[]>([])
+	]);
+
+	const mrUpdates = mrRows.flatMap((row) => {
+		const v = mrLatest[row.hash!];
 		// betas and alphas are never offered as updates
 		if (!v || v.id === row.versionId || v.version_type !== 'release') return [];
 		return [{ modId: row.id, versionId: v.id, versionNumber: v.version_number }];
 	});
+	return [...mrUpdates, ...cfUpdates];
 }
 
 /** Moves an installed mod to its newest release, or to a chosen version (including older ones). */
 export async function update(instanceId: number, modId: number, versionId?: string) {
 	instanceRow(instanceId);
 	return run(instanceId, 'write', async (inst, { progress }) => {
-		const row = listInstalled(instanceId).find((m) => m.id === modId);
-		if (!row?.hash) throw new Error('Not installed');
+		const installed = listInstalled(instanceId);
+		const row = installed.find((m) => m.id === modId);
+		if (!row) throw new Error('Not installed');
 		progress(`Finding the new version of ${row.title}`);
 		const mod = modTarget(inst);
+
+		if (row.source === 'curseforge') {
+			const target = await resolveCurseForgeFile(mod, row.projectId, versionId);
+			if (String(target.id) === row.versionId)
+				throw new Error(versionId ? 'Already on that version' : 'Already up to date');
+			const have = new Set(
+				installed.filter((m) => m.source === 'curseforge').map((m) => m.projectId)
+			);
+			const result = await applyCurseForge(
+				inst,
+				await planCurseForgeMods(mod, have, row.projectId, { root: target }),
+				progress,
+				row
+			);
+			if (!row.enabled) setEnabled(instanceId, row.id, false);
+			return result;
+		}
+
+		if (!row.hash) throw new Error('Not installed');
 		const target = versionId
 			? await resolveVersion(mod, row.projectId, versionId)
 			: (await latestVersions(mod, [row.hash]))[row.hash];

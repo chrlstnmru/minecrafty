@@ -22,20 +22,25 @@ export const disabledPath = (file: string) => file + DISABLED_SUFFIX;
 export const enabledPath = (file: string) =>
 	isDisabled(file) ? file.slice(0, -DISABLED_SUFFIX.length) : file;
 
-/** The row for a mod file from Modrinth; `project` is missing when Modrinth did not return it. */
+/** The row for an installed mod file from Modrinth or CurseForge. */
 export function modRow(mod: {
 	instanceId: number;
+	source?: 'modrinth' | 'curseforge';
 	projectId: string;
 	version: Pick<ModrinthVersion, 'id' | 'version_number'>;
-	project?: ModrinthProject;
+	project?: Pick<ModrinthProject, 'title' | 'icon_url'> & {
+		client_side?: string | null;
+		server_side?: string | null;
+	};
 	file: string;
+	url?: string | null;
 	hash: string;
 	dependencyOf?: string | null;
 }): NewRow {
 	return {
 		instanceId: mod.instanceId,
 		kind: 'mod',
-		source: 'modrinth',
+		source: mod.source ?? 'modrinth',
 		projectId: mod.projectId,
 		versionId: mod.version.id,
 		title: mod.project?.title ?? mod.projectId,
@@ -44,6 +49,7 @@ export function modRow(mod: {
 		clientSide: mod.project?.client_side ?? null,
 		serverSide: mod.project?.server_side ?? null,
 		file: mod.file,
+		url: mod.url ?? null,
 		hash: mod.hash,
 		dependencyOf: mod.dependencyOf ?? null
 	};
@@ -53,7 +59,7 @@ export function modRow(mod: {
 export function saveMods(rows: NewRow[], replacing?: InstalledMod) {
 	db.transaction((tx) => {
 		for (const row of rows) {
-			if (replacing && row.projectId === replacing.projectId)
+			if (replacing && row.source === replacing.source && row.projectId === replacing.projectId)
 				tx.update(installedMods).set(row).where(eq(installedMods.id, replacing.id)).run();
 			else tx.insert(installedMods).values(row).run();
 		}

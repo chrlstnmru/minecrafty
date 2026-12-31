@@ -1,3 +1,5 @@
+import type { ModSource } from '#lib/schemas/common.js';
+
 import {
 	packModVersions,
 	packResourcePackVersions,
@@ -7,22 +9,25 @@ import {
 import { modVersions, searchMods } from '#lib/mods/mods.remote.js';
 import { packVersions, searchPacks } from '#lib/mods/packs.remote.js';
 
-// Target adapters for Modrinth browsing and version picking. Each factory binds an id to its own
+// Target adapters for catalog browsing and version picking. Each factory binds an id to its own
 // remote source so pack-browser and mod-versions-sheet never switch on a kind string or mix up ids.
 
 export type Catalog = {
-	search(query: string, limit: number): ReturnType<typeof searchMods>;
-	versions(projectId: string): ReturnType<typeof modVersions>;
+	search(query: string, limit: number, source?: ModSource): ReturnType<typeof searchMods>;
+	versions(projectId: string, source?: ModSource): ReturnType<typeof modVersions>;
 	/** Whether search rows show client/server side tags (true for mods/plugins, false for resource packs). */
 	showsSides: boolean;
+	/** Whether this catalog supports switching to CurseForge. */
+	supportsCurseForge?: boolean;
 	/** Short phrase naming what versions must match ("this server's loader and Minecraft version", etc.). */
 	targetSummary: string;
 };
 
 export const instanceModCatalog = (id: number): Catalog => ({
-	search: (query, limit) => searchMods({ id, query, limit }),
-	versions: (projectId) => modVersions({ id, projectId }),
+	search: (query, limit, source = 'modrinth') => searchMods({ id, query, limit, source }),
+	versions: (projectId, source = 'modrinth') => modVersions({ id, projectId, source }),
 	showsSides: true,
+	supportsCurseForge: true,
 	targetSummary: "this server's loader and Minecraft version"
 });
 

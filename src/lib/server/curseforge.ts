@@ -29,6 +29,26 @@ export const CF_LOADER = {
 	neoforge: 6
 } as const;
 
+export const CF_RELEASE = {
+	release: 1,
+	beta: 2,
+	alpha: 3
+} as const;
+
+export const CF_RELATION = {
+	embedded: 1,
+	optional: 2,
+	required: 3,
+	tool: 4,
+	incompatible: 5,
+	include: 6
+} as const;
+
+export const CF_HASH_ALGO = {
+	sha1: 1,
+	md5: 2
+} as const;
+
 export type CurseForgeFile = {
 	id: number;
 	modId: number;
