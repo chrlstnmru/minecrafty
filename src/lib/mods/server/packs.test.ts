@@ -29,6 +29,48 @@ vi.mock('#lib/server/modrinth.js', async (original) => ({
 		ids.map((id) => ({ id, title: 'Fresh Animations', icon_url: null }))
 }));
 
+const cf = vi.hoisted(() => ({
+	files: [] as {
+		id: number;
+		modId: number;
+		displayName: string;
+		fileName: string;
+		releaseType: number;
+		fileLength: number;
+		fileDate: string;
+		downloadUrl: string | null;
+		fileFingerprint: number;
+		hashes: { value: string; algo: number }[];
+		gameVersions: string[];
+		dependencies: [];
+	}[]
+}));
+
+vi.mock('#lib/server/curseforge.js', async (original) => ({
+	...(await original<typeof import('#lib/server/curseforge.js')>()),
+	getModFiles: async () => ({
+		data: cf.files,
+		pagination: {
+			index: 0,
+			pageSize: 50,
+			resultCount: cf.files.length,
+			totalCount: cf.files.length
+		}
+	}),
+	getFileDownloadUrl: async () => null,
+	getMod: async (id: number) => ({
+		id,
+		classId: 12,
+		name: 'Faithful 32x',
+		slug: 'faithful-32x',
+		summary: '',
+		downloadCount: 1000,
+		logo: { thumbnailUrl: 'https://media.forgecdn.net/faithful.png' },
+		authors: [{ name: 'Faithful' }],
+		categories: []
+	})
+}));
+
 const P = await import('./packs');
 
 const propsOf = (id: number) => join(serverDir(id), 'server.properties');
@@ -144,6 +186,60 @@ describe('Modrinth server pack', () => {
 
 		await expect(P.useAsServerPack(id, 'fresh', 'missing')).rejects.toThrow(
 			'That version is not for Minecraft 1.21.4'
+		);
+	});
+});
+
+describe('CurseForge server pack', () => {
+	it('applies a downloadable CurseForge resource pack to server.properties', async () => {
+		cf.files = [
+			{
+				id: 500,
+				modId: 42,
+				displayName: 'Faithful 1.21.4',
+				fileName: 'faithful.zip',
+				releaseType: 1,
+				fileLength: 1024,
+				fileDate: '2026-02-01T00:00:00Z',
+				downloadUrl: 'https://edge.forgecdn.net/files/500/faithful.zip',
+				fileFingerprint: 999,
+				hashes: [{ value: 'ABCDEF1234', algo: 1 }],
+				gameVersions: ['1.21.4'],
+				dependencies: []
+			}
+		];
+		const { id } = makeInstance({ mcVersion: '1.21.4' });
+		expect(await P.useAsServerPack(id, '42', undefined, 'curseforge')).toEqual({
+			title: 'Faithful 32x',
+			version: 'Faithful 1.21.4'
+		});
+		expect(readFileSync(propsOf(id), 'utf8')).toContain(
+			'resource-pack=https://edge.forgecdn.net/files/500/faithful.zip'
+		);
+		expect(readFileSync(propsOf(id), 'utf8')).toContain('resource-pack-sha1=abcdef1234');
+		expect(P.serverPack(id).pack?.source).toBe('curseforge');
+	});
+
+	it('refuses a CurseForge resource pack with third-party downloads disabled', async () => {
+		cf.files = [
+			{
+				id: 501,
+				modId: 42,
+				displayName: 'Blocked Pack',
+				fileName: 'blocked.zip',
+				releaseType: 1,
+				fileLength: 1024,
+				fileDate: '2026-02-01T00:00:00Z',
+				downloadUrl: null,
+				fileFingerprint: 999,
+				hashes: [],
+				gameVersions: ['1.21.4'],
+				dependencies: []
+			}
+		];
+		const { id } = makeInstance({ mcVersion: '1.21.4' });
+		await expect(P.useAsServerPack(id, '42', undefined, 'curseforge')).rejects.toThrow(
+			'third-party downloads disabled'
 		);
 	});
 });

@@ -1,5 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 
+import type { ModSource } from '#lib/schemas/common.js';
+
+import * as curseforge from '#lib/server/curseforge.js';
 import { db } from '#lib/server/db/index.js';
 import { installedMods } from '#lib/server/db/schema.js';
 import { assertWritable } from '#lib/server/instance-jobs.js';
@@ -7,6 +10,14 @@ import { getInstance } from '#lib/server/instances.js';
 import * as modrinth from '#lib/server/modrinth.js';
 import { readInstanceProperties, setInstanceProperties } from '#lib/server/server-properties.js';
 
+import {
+	compatibleCurseForgeFiles,
+	curseforgeSha1,
+	curseforgeVersionChoice,
+	parseCurseForgeId,
+	resolveCurseForgeFile,
+	searchCurseForge
+} from './curseforge-mods';
 import { removeRow, setServerPackRow } from './installed-mods';
 import {
 	compatibleVersions,
@@ -34,14 +45,27 @@ function currentRow(instanceId: number) {
 		.get();
 }
 
-export async function search(instanceId: number, query: string, limit: number) {
-	return searchTarget(resourcePackTarget(instanceRow(instanceId)), query, limit);
+export async function search(
+	instanceId: number,
+	query: string,
+	limit: number,
+	source: ModSource = 'modrinth'
+) {
+	const target = resourcePackTarget(instanceRow(instanceId));
+	return source === 'curseforge'
+		? searchCurseForge(target, query, limit)
+		: searchTarget(target, query, limit);
 }
 
-export async function listPackVersions(instanceId: number, projectId: string) {
-	return (await compatibleVersions(resourcePackTarget(instanceRow(instanceId)), projectId)).map(
-		versionChoice
-	);
+export async function listPackVersions(
+	instanceId: number,
+	projectId: string,
+	source: ModSource = 'modrinth'
+) {
+	const target = resourcePackTarget(instanceRow(instanceId));
+	return source === 'curseforge'
+		? (await compatibleCurseForgeFiles(target, projectId)).map(curseforgeVersionChoice)
+		: (await compatibleVersions(target, projectId)).map(versionChoice);
 }
 
 export type ServerPack = {
@@ -77,12 +101,52 @@ export function serverPack(instanceId: number): ServerPack {
 }
 
 /**
- * Points the server at a Modrinth resource pack. Takes effect the next time the server starts. It
- * waits on Modrinth, so the caller holds the instance: a page runs it as a `write` job, and a modpack
- * install does it as a step of its own job.
+ * Points the server at a Modrinth or CurseForge resource pack. Takes effect the next time the
+ * server starts. It waits on the provider, so the caller holds the instance: a page runs it as a
+ * `write` job, and a modpack install does it as a step of its own job.
  */
-export async function useAsServerPack(instanceId: number, projectId: string, versionId?: string) {
+export async function useAsServerPack(
+	instanceId: number,
+	projectId: string,
+	versionId?: string,
+	source: ModSource = 'modrinth'
+) {
 	const inst = instanceRow(instanceId);
+
+	if (source === 'curseforge') {
+		const file = await resolveCurseForgeFile(resourcePackTarget(inst), projectId, versionId);
+		const url = file.downloadUrl ?? (await curseforge.getFileDownloadUrl(file.modId, file.id));
+		if (!url || !url.startsWith('https://')) {
+			throw new Error(
+				'This CurseForge resource pack has third-party downloads disabled, so Minecraft clients cannot download it directly.'
+			);
+		}
+		const sha1 = curseforgeSha1(file)?.toLowerCase() ?? '';
+		setInstanceProperties(
+			instanceId,
+			{
+				'resource-pack': url,
+				'resource-pack-sha1': sha1
+			},
+			{ held: true }
+		);
+		const mod = await curseforge.getMod(parseCurseForgeId(projectId));
+		const versionNumber = file.displayName || file.fileName;
+		setServerPackRow(instanceId, {
+			source: 'curseforge',
+			projectId,
+			versionId: String(file.id),
+			title: mod.name || projectId,
+			iconUrl: mod.logo?.thumbnailUrl ?? mod.logo?.url ?? null,
+			versionNumber,
+			file: '',
+			url,
+			hash: sha1,
+			dependencyOf: null
+		});
+		return { title: mod.name || projectId, version: versionNumber };
+	}
+
 	const version = await resolveVersion(resourcePackTarget(inst), projectId, versionId);
 	const file = pickFile(version, null);
 	if (!file.url.startsWith('https://')) throw new Error('The pack has no public download URL');
