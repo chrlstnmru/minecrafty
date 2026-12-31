@@ -280,3 +280,36 @@ describe('the three config folders in .mrpack', () => {
 		expect(await serverGets(pack.id)).toEqual(before);
 	});
 });
+
+describe('CurseForge .zip export', () => {
+	it('exports a CurseForge manifest .zip when the pack contains a CurseForge file', async () => {
+		const pack = await make();
+		db.insert(localPackFiles)
+			.values({
+				packId: pack.id,
+				source: 'curseforge',
+				projectId: '238222',
+				versionId: '5000000',
+				versionNumber: '19.0.0',
+				title: 'JEI',
+				path: 'mods/jei.jar',
+				downloads: JSON.stringify(['https://edge.forgecdn.net/files/5000000/jei.jar']),
+				sha1: 'abc123'
+			})
+			.run();
+		await saveOne(pack.id, 'overrides/config/jei.toml', enc('cheat = false'));
+
+		const { filename, bytes } = await T.exportBytes(pack.id);
+		expect(filename).toMatch(/^My-pack-\d+\.zip$/);
+		const zip = new Zip(bytes);
+		const manifestEntry = zip.find('manifest.json');
+		expect(manifestEntry).toBeDefined();
+		const manifest = JSON.parse(new TextDecoder().decode(zip.read(manifestEntry!))) as {
+			minecraft: { version: string; modLoaders: { id: string; primary: boolean }[] };
+			files: { projectID: number; fileID: number; required: boolean }[];
+		};
+		expect(manifest.minecraft.version).toBe('1.21.1');
+		expect(manifest.files).toEqual([{ projectID: 238222, fileID: 5000000, required: true }]);
+		expect(zip.entries.map((e) => e.name)).toContain('overrides/config/jei.toml');
+	});
+});

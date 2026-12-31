@@ -18,7 +18,7 @@ export const GET: RequestHandler = async ({ params }) => {
 	}
 	return new Response(zipStream(built.entries), {
 		headers: {
-			'Content-Type': 'application/x-modrinth-modpack+zip',
+			'Content-Type': built.contentType,
 			'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(built.filename)}`
 		}
 	});

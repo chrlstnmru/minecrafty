@@ -89,29 +89,35 @@ export const duplicateLocalPack = command(packArgs, async ({ id }) => {
 	return { id: copy.id };
 });
 
-export const searchPackMods = query(packSearchSchema, async ({ id, query: text, limit }) => {
-	requirePanel('modpacks.read');
-	return userFacing(() => packs.searchMods(id, text, limit));
-});
+export const searchPackMods = query(
+	packSearchSchema,
+	async ({ id, query: text, limit, source }) => {
+		requirePanel('modpacks.read');
+		return userFacing(() => packs.searchMods(id, text, limit, source));
+	}
+);
 
-export const packModVersions = query(packProjectArgs, async ({ id, projectId }) => {
+export const packModVersions = query(packProjectArgs, async ({ id, projectId, source }) => {
 	requirePanel('modpacks.read');
-	return userFacing(() => packs.listModVersions(id, projectId));
+	return userFacing(() => packs.listModVersions(id, projectId, source));
 });
 
 const refreshed = async (id: number) =>
 	Promise.all([getLocalPack({ id }).refresh(), listLocalPacks().refresh()]);
 
-export const addPackMod = command(addPackModSchema, async ({ id, projectId, versionId }) => {
-	requirePanel('modpacks.write');
-	const result = await userFacing(() => packs.addMod(id, projectId, versionId));
-	record({
-		action: 'pack.mod',
-		summary: `Added ${result.added.map((m) => m.title).join(', ')} to the modpack ${packName(id)}`
-	});
-	await refreshed(id);
-	return result;
-});
+export const addPackMod = command(
+	addPackModSchema,
+	async ({ id, projectId, versionId, source }) => {
+		requirePanel('modpacks.write');
+		const result = await userFacing(() => packs.addMod(id, projectId, versionId, source));
+		record({
+			action: 'pack.mod',
+			summary: `Added ${result.added.map((m) => m.title).join(', ')} to the modpack ${packName(id)}`
+		});
+		await refreshed(id);
+		return result;
+	}
+);
 
 export const removePackFile = command(packFileArgs, async ({ id, fileId }) => {
 	requirePanel('modpacks.write');
@@ -137,22 +143,25 @@ export const setPackFileVersion = command(
 
 export const searchPackResourcePacks = query(
 	packSearchSchema,
-	async ({ id, query: text, limit }) => {
+	async ({ id, query: text, limit, source }) => {
 		requirePanel('modpacks.read');
-		return userFacing(() => packs.searchResourcePacks(id, text, limit));
+		return userFacing(() => packs.searchResourcePacks(id, text, limit, source));
 	}
 );
 
-export const packResourcePackVersions = query(packProjectArgs, async ({ id, projectId }) => {
-	requirePanel('modpacks.read');
-	return userFacing(() => packs.listResourcePackVersions(id, projectId));
-});
+export const packResourcePackVersions = query(
+	packProjectArgs,
+	async ({ id, projectId, source }) => {
+		requirePanel('modpacks.read');
+		return userFacing(() => packs.listResourcePackVersions(id, projectId, source));
+	}
+);
 
 export const addPackResourcePack = command(
 	addPackModSchema,
-	async ({ id, projectId, versionId }) => {
+	async ({ id, projectId, versionId, source }) => {
 		requirePanel('modpacks.write');
-		const result = await userFacing(() => packs.addResourcePack(id, projectId, versionId));
+		const result = await userFacing(() => packs.addResourcePack(id, projectId, versionId, source));
 		record({
 			action: 'pack.mod',
 			summary: `Added the resource pack ${result.title} to the modpack ${packName(id)}`
@@ -163,16 +172,19 @@ export const addPackResourcePack = command(
 );
 
 /** Sets the server resource pack that servers made from the pack start with. */
-export const setPackServerPack = command(addPackModSchema, async ({ id, projectId, versionId }) => {
-	requirePanel('modpacks.write');
-	const result = await userFacing(() => packs.setServerPack(id, projectId, versionId));
-	record({
-		action: 'pack.mod',
-		summary: `Set the server resource pack of the modpack ${packName(id)} to ${result.title}`
-	});
-	await refreshed(id);
-	return result;
-});
+export const setPackServerPack = command(
+	addPackModSchema,
+	async ({ id, projectId, versionId, source }) => {
+		requirePanel('modpacks.write');
+		const result = await userFacing(() => packs.setServerPack(id, projectId, versionId, source));
+		record({
+			action: 'pack.mod',
+			summary: `Set the server resource pack of the modpack ${packName(id)} to ${result.title}`
+		});
+		await refreshed(id);
+		return result;
+	}
+);
 
 export const clearPackServerPack = command(packArgs, async ({ id }) => {
 	requirePanel('modpacks.write');

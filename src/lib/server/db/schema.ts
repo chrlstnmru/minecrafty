@@ -204,6 +204,7 @@ export const localPacks = sqliteTable('local_packs', {
 	loaderVersion: text('loader_version'),
 	mcVersion: text('mc_version').notNull(),
 	// the server resource pack that servers made from the pack start with; not part of the .mrpack
+	serverPackSource: text('server_pack_source', { enum: ['modrinth', 'curseforge'] }),
 	serverPackProjectId: text('server_pack_project_id'),
 	serverPackVersionId: text('server_pack_version_id'),
 	serverPackVersionNumber: text('server_pack_version_number'),
@@ -227,7 +228,10 @@ export const localPackFiles = sqliteTable(
 		packId: integer('pack_id')
 			.notNull()
 			.references(() => localPacks.id, { onDelete: 'cascade' }),
-		// null for a file that is not from Modrinth (kept when a pack is imported)
+		// null for a file that is not from a known source (kept when a pack is imported)
+		source: text('source', { enum: ['modrinth', 'curseforge'] })
+			.notNull()
+			.default('modrinth'),
 		projectId: text('project_id'),
 		versionId: text('version_id'),
 		versionNumber: text('version_number'),

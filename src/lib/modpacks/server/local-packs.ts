@@ -2,8 +2,20 @@ import { and, count, desc, eq } from 'drizzle-orm';
 import { cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
+import type { ModSource } from '#lib/schemas/common.js';
+
 import { CONFIG_SIDES } from '#lib/config-sides.js';
 import { isResourcePack, RESOURCE_PACKS } from '#lib/modpacks/pack-files.js';
+import {
+	compatibleCurseForgeFiles,
+	curseforgeSha1,
+	curseforgeVersionChoice,
+	parseCurseForgeId,
+	planCurseForgeMods,
+	resolveCurseForgeFile,
+	searchCurseForge,
+	validateCurseForgeFileName
+} from '#lib/mods/server/curseforge-mods.js';
 import {
 	compatibleVersions,
 	modTarget,
@@ -18,6 +30,8 @@ import {
 } from '#lib/mods/server/mod-target.js';
 import { PACK_LOADERS, type PackLoader } from '#lib/pack-loaders.js';
 import { dataDir } from '#lib/server/config.js';
+import * as curseforge from '#lib/server/curseforge.js';
+import { CF_RELEASE, type CurseForgeFile, type CurseForgeMod } from '#lib/server/curseforge.js';
 import { db } from '#lib/server/db/index.js';
 import { localPackFiles, localPacks } from '#lib/server/db/schema.js';
 import { isKnownVersion, latestBuild, loaderBuilds } from '#lib/server/loaders.js';
@@ -201,6 +215,7 @@ export function duplicatePack(id: number) {
 				loader: source.loader,
 				loaderVersion: source.loaderVersion,
 				mcVersion: source.mcVersion,
+				serverPackSource: source.serverPackSource,
 				serverPackProjectId: source.serverPackProjectId,
 				serverPackVersionId: source.serverPackVersionId,
 				serverPackVersionNumber: source.serverPackVersionNumber,
@@ -225,9 +240,17 @@ export function duplicatePack(id: number) {
 	});
 }
 
-/** Searches Modrinth for mods that run in this pack. */
-export async function searchMods(packId: number, query: string, limit: number) {
-	return searchTarget(modTarget(requirePack(packId)), query, limit);
+/** Searches Modrinth or CurseForge for mods that run in this pack. */
+export async function searchMods(
+	packId: number,
+	query: string,
+	limit: number,
+	source: ModSource = 'modrinth'
+) {
+	const target = modTarget(requirePack(packId));
+	return source === 'curseforge'
+		? searchCurseForge(target, query, limit)
+		: searchTarget(target, query, limit);
 }
 
 export const sideOf = (value: string | null | undefined) =>
@@ -248,6 +271,7 @@ const rowFor = (
 	const file = pickFile(version, resourcePack ? '.zip' : '.jar');
 	return {
 		packId,
+		source: 'modrinth',
 		projectId: version.project_id,
 		versionId: version.id,
 		versionNumber: version.version_number,
@@ -265,21 +289,86 @@ const rowFor = (
 	};
 };
 
+const cfRowFor = (
+	packId: number,
+	file: CurseForgeFile,
+	project: CurseForgeMod | undefined,
+	dependencyOf: string | null,
+	folder: 'mods' | typeof RESOURCE_PACKS = 'mods'
+): typeof localPackFiles.$inferInsert => {
+	const resourcePack = folder === RESOURCE_PACKS;
+	const filename = validateCurseForgeFileName(file, resourcePack ? '.zip' : '.jar');
+	return {
+		packId,
+		source: 'curseforge',
+		projectId: String(file.modId),
+		versionId: String(file.id),
+		versionNumber: file.displayName || file.fileName,
+		title: project?.name ?? filename,
+		iconUrl: project?.logo?.thumbnailUrl ?? project?.logo?.url ?? null,
+		path: `${folder}/${filename}`,
+		downloads: JSON.stringify(file.downloadUrl ? [file.downloadUrl] : []),
+		sha1: curseforgeSha1(file)?.toLowerCase() ?? null,
+		sha512: null,
+		size: file.fileLength,
+		clientSide: resourcePack ? 'required' : null,
+		serverSide: resourcePack ? 'unsupported' : null,
+		dependencyOf
+	};
+};
+
 /** Which versions to add: the project plus every required dependency not in the pack yet. */
 function plan(pack: LocalPack, projectId: string, root?: modrinth.ModrinthVersion) {
 	return planMods(
 		modTarget(pack),
-		new Set(listFiles(pack.id).flatMap((f) => (f.projectId ? [f.projectId] : []))),
+		new Set(
+			listFiles(pack.id).flatMap((f) =>
+				f.source === 'modrinth' && f.projectId ? [f.projectId] : []
+			)
+		),
 		projectId,
 		{ root }
 	);
 }
 
 /** Adds a mod, pinned to a version (the newest release when none is given), with its required dependencies. */
-export async function addMod(packId: number, projectId: string, versionId?: string) {
+export async function addMod(
+	packId: number,
+	projectId: string,
+	versionId?: string,
+	source: ModSource = 'modrinth'
+) {
 	const pack = requirePack(packId);
-	if (listFiles(packId).some((f) => f.projectId === projectId))
+	const existing = listFiles(packId);
+	if (existing.some((f) => f.source === source && f.projectId === projectId))
 		throw new Error('Already in the pack');
+
+	if (source === 'curseforge') {
+		const target = modTarget(pack);
+		const chosen = versionId
+			? await resolveCurseForgeFile(target, projectId, versionId)
+			: undefined;
+		const have = new Set(
+			existing.flatMap((f) => (f.source === 'curseforge' && f.projectId ? [f.projectId] : []))
+		);
+		const { planned, skipped } = await planCurseForgeMods(target, have, projectId, {
+			root: chosen
+		});
+		const modIds = [...planned.keys(), ...skipped].map(parseCurseForgeId);
+		const projects = new Map((await curseforge.getMods(modIds)).map((m) => [String(m.id), m]));
+		const rows = [...planned].map(([id, { file, dependencyOf }]) =>
+			cfRowFor(packId, file, projects.get(id), dependencyOf)
+		);
+		db.transaction((tx) => {
+			for (const row of rows) tx.insert(localPackFiles).values(row).run();
+		});
+		bump(packId);
+		return {
+			added: rows.map((r) => ({ title: r.title, version: r.versionNumber ?? '' })),
+			skipped: skipped.map((id) => projects.get(id)?.name ?? id)
+		};
+	}
+
 	const chosen = versionId
 		? await resolveVersion(modTarget(pack), projectId, versionId)
 		: undefined;
@@ -312,16 +401,37 @@ export function removeFile(packId: number, fileId: number) {
 	bump(packId);
 }
 
-/** Searches Modrinth for resource packs for this pack's Minecraft version. */
-export async function searchResourcePacks(packId: number, query: string, limit: number) {
-	return searchTarget(resourcePackTarget(requirePack(packId)), query, limit);
+/** Searches Modrinth or CurseForge for resource packs for this pack's Minecraft version. */
+export async function searchResourcePacks(
+	packId: number,
+	query: string,
+	limit: number,
+	source: ModSource = 'modrinth'
+) {
+	const target = resourcePackTarget(requirePack(packId));
+	return source === 'curseforge'
+		? searchCurseForge(target, query, limit)
+		: searchTarget(target, query, limit);
 }
 
-/** Adds a client resource pack to the .mrpack's resourcepacks/, pinned to a version. */
-export async function addResourcePack(packId: number, projectId: string, versionId?: string) {
+/** Adds a client resource pack to the pack's resourcepacks/, pinned to a version. */
+export async function addResourcePack(
+	packId: number,
+	projectId: string,
+	versionId?: string,
+	source: ModSource = 'modrinth'
+) {
 	const pack = requirePack(packId);
-	if (listFiles(packId).some((f) => f.projectId === projectId))
+	if (listFiles(packId).some((f) => f.source === source && f.projectId === projectId))
 		throw new Error('Already in the pack');
+	if (source === 'curseforge') {
+		const file = await resolveCurseForgeFile(resourcePackTarget(pack), projectId, versionId);
+		const project = await curseforge.getMod(parseCurseForgeId(projectId));
+		const row = cfRowFor(packId, file, project, null, RESOURCE_PACKS);
+		db.insert(localPackFiles).values(row).run();
+		bump(packId);
+		return { title: row.title, version: row.versionNumber ?? '' };
+	}
 	const version = await resolveVersion(resourcePackTarget(pack), projectId, versionId);
 	const [project] = await modrinth.getProjects([projectId]);
 	const row = rowFor(packId, version, project, null, RESOURCE_PACKS);
@@ -331,19 +441,54 @@ export async function addResourcePack(packId: number, projectId: string, version
 }
 
 /** A resource pack's versions that fit this pack, newest first; for the versions sheet. */
-export async function listResourcePackVersions(packId: number, projectId: string) {
-	return (await compatibleVersions(resourcePackTarget(requirePack(packId)), projectId)).map(
-		versionChoice
-	);
+export async function listResourcePackVersions(
+	packId: number,
+	projectId: string,
+	source: ModSource = 'modrinth'
+) {
+	const target = resourcePackTarget(requirePack(packId));
+	return source === 'curseforge'
+		? (await compatibleCurseForgeFiles(target, projectId)).map(curseforgeVersionChoice)
+		: (await compatibleVersions(target, projectId)).map(versionChoice);
 }
 
 /** Sets the server resource pack that servers made from this pack start with. */
-export async function setServerPack(packId: number, projectId: string, versionId?: string) {
+export async function setServerPack(
+	packId: number,
+	projectId: string,
+	versionId?: string,
+	source: ModSource = 'modrinth'
+) {
 	const pack = requirePack(packId);
+	if (source === 'curseforge') {
+		const file = await resolveCurseForgeFile(resourcePackTarget(pack), projectId, versionId);
+		const url = file.downloadUrl ?? (await curseforge.getFileDownloadUrl(file.modId, file.id));
+		if (!url || !url.startsWith('https://')) {
+			throw new Error(
+				'This CurseForge resource pack has third-party downloads disabled, so Minecraft clients cannot download it directly.'
+			);
+		}
+		const project = await curseforge.getMod(parseCurseForgeId(projectId));
+		const versionNumber = file.displayName || file.fileName;
+		db.update(localPacks)
+			.set({
+				serverPackSource: 'curseforge',
+				serverPackProjectId: projectId,
+				serverPackVersionId: String(file.id),
+				serverPackVersionNumber: versionNumber,
+				serverPackTitle: project.name || projectId,
+				serverPackIconUrl: project.logo?.thumbnailUrl ?? project.logo?.url ?? null
+			})
+			.where(eq(localPacks.id, packId))
+			.run();
+		bump(packId);
+		return { title: project.name || projectId, version: versionNumber };
+	}
 	const version = await resolveVersion(resourcePackTarget(pack), projectId, versionId);
 	const [project] = await modrinth.getProjects([projectId]);
 	db.update(localPacks)
 		.set({
+			serverPackSource: 'modrinth',
 			serverPackProjectId: projectId,
 			serverPackVersionId: version.id,
 			serverPackVersionNumber: version.version_number,
@@ -357,6 +502,7 @@ export async function setServerPack(packId: number, projectId: string, versionId
 }
 
 const NO_SERVER_PACK = {
+	serverPackSource: null,
 	serverPackProjectId: null,
 	serverPackVersionId: null,
 	serverPackVersionNumber: null,
@@ -371,8 +517,15 @@ export function clearServerPack(packId: number) {
 }
 
 /** Every version of a project that runs in this pack, newest first. */
-export async function listModVersions(packId: number, projectId: string) {
-	return (await compatibleVersions(modTarget(requirePack(packId)), projectId)).map(versionChoice);
+export async function listModVersions(
+	packId: number,
+	projectId: string,
+	source: ModSource = 'modrinth'
+) {
+	const target = modTarget(requirePack(packId));
+	return source === 'curseforge'
+		? (await compatibleCurseForgeFiles(target, projectId)).map(curseforgeVersionChoice)
+		: (await compatibleVersions(target, projectId)).map(versionChoice);
 }
 
 /** Pins a mod already in the pack to another version. */
@@ -380,7 +533,21 @@ export async function setModVersion(packId: number, fileId: number, versionId: s
 	const pack = requirePack(packId);
 	const row = listFiles(packId).find((f) => f.id === fileId);
 	if (!row?.projectId)
-		throw new Error('That file is not from Modrinth, so it has no other versions');
+		throw new Error('That file is not from Modrinth or CurseForge, so it has no other versions');
+	if (row.source === 'curseforge') {
+		const file = await resolveCurseForgeFile(targetFor(pack, row), row.projectId, versionId);
+		const project = await curseforge.getMod(parseCurseForgeId(row.projectId));
+		const { packId: _p, ...next } = cfRowFor(
+			packId,
+			file,
+			project,
+			row.dependencyOf,
+			isResourcePack(row) ? RESOURCE_PACKS : 'mods'
+		);
+		db.update(localPackFiles).set(next).where(eq(localPackFiles.id, fileId)).run();
+		bump(packId);
+		return;
+	}
 	const version = await resolveVersion(targetFor(pack, row), row.projectId, versionId);
 	const project = (await modrinth.getProjects([row.projectId]))[0];
 	const { packId: _p, ...next } = rowFor(
@@ -424,7 +591,10 @@ async function planVersionChange(pack: LocalPack, mcVersion: string) {
 		serverPack: null
 	};
 	const files = listFiles(pack.id);
-	const chosen = new Map<number, modrinth.ModrinthVersion>();
+	const chosenMr = new Map<number, modrinth.ModrinthVersion>();
+	const chosenCf = new Map<number, CurseForgeFile>();
+	const cfReady = curseforge.curseForgeKeyStatus().configured;
+
 	for (const file of files) {
 		if (!file.projectId) {
 			preview.unchecked++;
@@ -433,9 +603,27 @@ async function planVersionChange(pack: LocalPack, mcVersion: string) {
 		const nextTarget = isResourcePack(file)
 			? resourcePackTarget({ mcVersion })
 			: modTarget({ loader: pack.loader, mcVersion });
+		if (file.source === 'curseforge') {
+			if (!cfReady) {
+				preview.unchecked++;
+				continue;
+			}
+			const candidates = await compatibleCurseForgeFiles(nextTarget, file.projectId);
+			const found = candidates.find((f) => f.releaseType === CF_RELEASE.release) ?? candidates[0];
+			if (found) {
+				chosenCf.set(file.id, found);
+				preview.compatible.push({
+					id: file.id,
+					title: file.title,
+					from: file.versionNumber ?? '',
+					to: found.displayName || found.fileName
+				});
+			} else preview.incompatible.push({ id: file.id, title: file.title });
+			continue;
+		}
 		const found = pickVersion(await compatibleVersions(nextTarget, file.projectId));
 		if (found) {
-			chosen.set(file.id, found);
+			chosenMr.set(file.id, found);
 			preview.compatible.push({
 				id: file.id,
 				title: file.title,
@@ -444,22 +632,38 @@ async function planVersionChange(pack: LocalPack, mcVersion: string) {
 			});
 		} else preview.incompatible.push({ id: file.id, title: file.title });
 	}
-	let serverPackVersion: modrinth.ModrinthVersion | undefined;
+	let serverPackVersion: { id: string; versionNumber: string } | undefined;
 	if (pack.serverPackProjectId) {
-		serverPackVersion = pickVersion(
-			await compatibleVersions(resourcePackTarget({ mcVersion }), pack.serverPackProjectId)
-		);
 		const title = pack.serverPackTitle ?? pack.serverPackProjectId;
+		if (pack.serverPackSource === 'curseforge') {
+			if (cfReady) {
+				const candidates = await compatibleCurseForgeFiles(
+					resourcePackTarget({ mcVersion }),
+					pack.serverPackProjectId
+				);
+				const found = candidates.find((f) => f.releaseType === CF_RELEASE.release) ?? candidates[0];
+				if (found)
+					serverPackVersion = {
+						id: String(found.id),
+						versionNumber: found.displayName || found.fileName
+					};
+			}
+		} else {
+			const found = pickVersion(
+				await compatibleVersions(resourcePackTarget({ mcVersion }), pack.serverPackProjectId)
+			);
+			if (found) serverPackVersion = { id: found.id, versionNumber: found.version_number };
+		}
 		preview.serverPack = serverPackVersion
 			? {
 					status: 'compatible',
 					title,
 					from: pack.serverPackVersionNumber ?? '',
-					to: serverPackVersion.version_number
+					to: serverPackVersion.versionNumber
 				}
 			: { status: 'incompatible', title };
 	}
-	return { preview, files, chosen, serverPackVersion };
+	return { preview, files, chosenMr, chosenCf, serverPackVersion };
 }
 
 /** What changing the Minecraft version would do to each mod and the server pack, without changing anything. */
@@ -480,7 +684,10 @@ export async function applyVersionChange(
 	dropIncompatible = false
 ) {
 	const pack = requirePack(packId);
-	const { preview, files, chosen, serverPackVersion } = await planVersionChange(pack, mcVersion);
+	const { preview, files, chosenMr, chosenCf, serverPackVersion } = await planVersionChange(
+		pack,
+		mcVersion
+	);
 	const serverPackBlocked = preview.serverPack?.status === 'incompatible';
 	if ((preview.incompatible.length || serverPackBlocked) && !dropIncompatible) {
 		if (preview.incompatible.length)
@@ -497,27 +704,43 @@ export async function applyVersionChange(
 		: serverPackVersion
 			? {
 					serverPackVersionId: serverPackVersion.id,
-					serverPackVersionNumber: serverPackVersion.version_number
+					serverPackVersionNumber: serverPackVersion.versionNumber
 				}
 			: NO_SERVER_PACK;
-	const projects = new Map(
-		(await modrinth.getProjects(files.flatMap((f) => (f.projectId ? [f.projectId] : [])))).map(
-			(p) => [p.id, p]
-		)
+	const mrIds = files.flatMap((f) => (f.source === 'modrinth' && f.projectId ? [f.projectId] : []));
+	const cfIds = files.flatMap((f) =>
+		f.source === 'curseforge' && f.projectId ? [parseCurseForgeId(f.projectId)] : []
 	);
+	const [mrProjects, cfProjects] = await Promise.all([
+		mrIds.length
+			? modrinth.getProjects(mrIds).then((list) => new Map(list.map((p) => [p.id, p])))
+			: Promise.resolve(new Map<string, modrinth.ModrinthProject>()),
+		cfIds.length && curseforge.curseForgeKeyStatus().configured
+			? curseforge.getMods(cfIds).then((list) => new Map(list.map((m) => [String(m.id), m])))
+			: Promise.resolve(new Map<string, CurseForgeMod>())
+	]);
 	const byId = new Map(files.map((f) => [f.id, f]));
 	const rows = new Map<number, ReturnType<typeof rowFor>>();
 	for (const item of preview.compatible) {
 		const file = byId.get(item.id)!;
+		const folder = isResourcePack(file) ? RESOURCE_PACKS : 'mods';
 		rows.set(
 			item.id,
-			rowFor(
-				packId,
-				chosen.get(item.id)!,
-				projects.get(file.projectId!),
-				file.dependencyOf,
-				isResourcePack(file) ? RESOURCE_PACKS : 'mods'
-			)
+			file.source === 'curseforge'
+				? cfRowFor(
+						packId,
+						chosenCf.get(item.id)!,
+						cfProjects.get(file.projectId!),
+						file.dependencyOf,
+						folder
+					)
+				: rowFor(
+						packId,
+						chosenMr.get(item.id)!,
+						mrProjects.get(file.projectId!),
+						file.dependencyOf,
+						folder
+					)
 		);
 	}
 	db.transaction((tx) => {
