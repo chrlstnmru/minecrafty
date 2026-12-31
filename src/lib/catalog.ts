@@ -40,15 +40,18 @@ export const instanceResourcePackCatalog = (id: number): Catalog => ({
 });
 
 export const packModCatalog = (id: number): Catalog => ({
-	search: (query, limit) => searchPackMods({ id, query, limit }),
-	versions: (projectId) => packModVersions({ id, projectId }),
+	search: (query, limit, source = 'modrinth') => searchPackMods({ id, query, limit, source }),
+	versions: (projectId, source = 'modrinth') => packModVersions({ id, projectId, source }),
 	showsSides: true,
+	supportsCurseForge: true,
 	targetSummary: "this pack's loader and Minecraft version"
 });
 
 export const packResourcePackCatalog = (id: number): Catalog => ({
-	search: (query, limit) => searchPackResourcePacks({ id, query, limit }),
-	versions: (projectId) => packResourcePackVersions({ id, projectId }),
+	search: (query, limit, source = 'modrinth') =>
+		searchPackResourcePacks({ id, query, limit, source }),
+	versions: (projectId, source = 'modrinth') => packResourcePackVersions({ id, projectId, source }),
 	showsSides: false,
+	supportsCurseForge: true,
 	targetSummary: "this pack's Minecraft version"
 });

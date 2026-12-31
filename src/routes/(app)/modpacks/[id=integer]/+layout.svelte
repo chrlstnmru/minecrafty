@@ -75,7 +75,8 @@
 				{/snippet}
 				{#snippet actions()}
 					<Button variant="outline" href="/modpacks/{id}/export" data-sveltekit-reload>
-						<DownloadIcon />Download .mrpack
+						<DownloadIcon />Download
+						{pack.files.some((f) => f.source === 'curseforge') ? '.zip' : '.mrpack'}
 					</Button>
 					{#if canMakeServer}
 						<Button onclick={() => (makingServer = true)}><ServerIcon />Make a server</Button>

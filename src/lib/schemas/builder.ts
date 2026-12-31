@@ -2,7 +2,7 @@ import * as v from 'valibot';
 
 import { PACK_LOADERS } from '#lib/pack-loaders.js';
 
-import { idSchema, projectIdSchema, versionIdSchema } from './common.js';
+import { idSchema, modSourceSchema, projectIdSchema, versionIdSchema } from './common.js';
 
 const mcVersion = v.pipe(v.string(), v.regex(/^\d+(\.\d+)*$/, 'Not a release version'));
 
@@ -13,11 +13,16 @@ export const newPackSchema = v.object({
 });
 
 export const packArgs = v.object({ id: idSchema });
-export const packProjectArgs = v.object({ id: idSchema, projectId: projectIdSchema });
+export const packProjectArgs = v.object({
+	id: idSchema,
+	projectId: projectIdSchema,
+	source: v.optional(modSourceSchema, 'modrinth')
+});
 export const addPackModSchema = v.object({
 	id: idSchema,
 	projectId: projectIdSchema,
-	versionId: versionIdSchema
+	versionId: versionIdSchema,
+	source: v.optional(modSourceSchema, 'modrinth')
 });
 export const packFileArgs = v.object({ id: idSchema, fileId: idSchema });
 export const packFileVersionSchema = v.object({
@@ -42,7 +47,8 @@ export const packLoaderVersionSchema = v.object({
 export const packSearchSchema = v.object({
 	id: idSchema,
 	query: v.pipe(v.string(), v.maxLength(100)),
-	limit: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))
+	limit: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)),
+	source: v.optional(modSourceSchema, 'modrinth')
 });
 const overridePath = v.pipe(v.string(), v.minLength(1), v.maxLength(512));
 

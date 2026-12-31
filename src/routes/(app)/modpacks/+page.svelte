@@ -148,7 +148,7 @@
 
 {#snippet actionsCell(p: Row)}
 	<div class="flex justify-end gap-1">
-		{@render tip('Download as .mrpack', DownloadIcon, 'Download', () =>
+		{@render tip('Download pack', DownloadIcon, 'Download', () =>
 			window.location.assign(`/modpacks/${p.id}/export`)
 		)}
 		{#if canWrite}
@@ -186,19 +186,19 @@
 <div class="flex flex-col gap-4 p-4 lg:p-6">
 	<PageHeader
 		title="Modpack builder"
-		description="Build a modpack of your own, download it as a Modrinth .mrpack, or make a server from it."
+		description="Build a modpack of your own, download it as .mrpack or CurseForge .zip, or make a server from it."
 	>
 		{#snippet actions()}
 			{#if canWrite}
 				<input
 					bind:this={fileInput}
 					type="file"
-					accept=".mrpack,application/zip"
+					accept=".mrpack,.zip,application/zip"
 					class="hidden"
 					onchange={(e) => importFile(e.currentTarget.files?.[0])}
 				/>
 				<Button variant="outline" loading={importing} onclick={() => fileInput?.click()}>
-					<UploadIcon />Import .mrpack
+					<UploadIcon />Import pack
 				</Button>
 				<Button onclick={() => (creating = true)}><PlusIcon />New pack</Button>
 			{/if}
@@ -216,7 +216,7 @@
 						<Empty.Title>No packs yet</Empty.Title>
 						<Empty.Description>
 							{canWrite
-								? 'Start a new pack, or import an .mrpack from Modrinth.'
+								? 'Start a new pack, or import an .mrpack or CurseForge .zip.'
 								: 'Nobody has made a pack yet.'}
 						</Empty.Description>
 					</Empty.Header>
