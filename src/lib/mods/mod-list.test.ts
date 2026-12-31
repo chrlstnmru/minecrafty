@@ -46,9 +46,13 @@ describe('filterMods', () => {
 		expect(filterMods(items, 'all', '  ')).toHaveLength(3);
 	});
 
-	it('narrows to local mods', () => {
-		const local = [...items, mod({ id: null, key: 'f', title: 'journeymap', fromModrinth: false })];
-		expect(filterMods(local, 'local', '').map((m) => m.title)).toEqual(['journeymap']);
+	it('narrows to local mods and treats CurseForge mods as tracked', () => {
+		const mixed = [
+			...items,
+			mod({ id: null, key: 'f', title: 'journeymap', fromModrinth: false }),
+			mod({ id: 4, key: 'cf', title: 'JEI', fromModrinth: false, source: 'curseforge' })
+		];
+		expect(filterMods(mixed, 'local', '').map((m) => m.title)).toEqual(['journeymap']);
 	});
 
 	it('narrows to the chosen filter', () => {

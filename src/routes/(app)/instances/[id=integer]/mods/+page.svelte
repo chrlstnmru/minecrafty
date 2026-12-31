@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import type { ModListItem } from '#lib/mods/mod-list.js';
+	import type { ModSource } from '#lib/schemas/common.js';
 
 	import { instanceModCatalog } from '#lib/catalog.js';
 	import InstalledBrowseTabs from '#lib/components/installed-browse-tabs.svelte';
@@ -25,6 +26,7 @@
 		setModEnabled,
 		updateMod
 	} from '#lib/mods/mods.remote.js';
+	import { hasCurseForgeKey } from '#lib/settings.remote.js';
 	import { cn } from '#lib/utils.js';
 
 	// the route only matches when `[id=integer]` parses, so this is always a number
@@ -46,7 +48,11 @@
 	// awaited, so the server renders the list and the browser hydrates the same markup
 	const installed = $derived(await installedMods(id));
 	const local = $derived(await localMods(id));
-	const installedIds = $derived(new Set(installed.map((m) => m.projectId)));
+	const cfKey = hasCurseForgeKey();
+	let browseSource = $state<ModSource>('modrinth');
+	const installedIds = $derived(
+		new Set(installed.filter((m) => m.source === browseSource).map((m) => m.projectId))
+	);
 
 	const updates = $derived(modUpdates(id));
 	const updateByMod = $derived(new Map(updates.current?.map((u) => [u.modId, u])));
@@ -58,6 +64,8 @@
 					...mod,
 					key: String(mod.id),
 					fromModrinth: mod.source === 'modrinth',
+					source: mod.source,
+					projectUrl: mod.url,
 					update: update && { versionNumber: update.versionNumber }
 				};
 			}),
@@ -74,7 +82,8 @@
 				clientSide: null,
 				serverSide: null,
 				enabled: jar.enabled,
-				fromModrinth: false
+				fromModrinth: false,
+				source: null
 			}))
 		].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
 	);
@@ -83,6 +92,7 @@
 
 	let picker = $state<{
 		projectId: string;
+		source: ModSource;
 		title: string;
 		modId: number;
 		currentVersionId: string;
@@ -93,9 +103,14 @@
 		return (e as { body?: { message?: string } }).body?.message ?? fallback;
 	}
 
-	async function install(projectId: string, title: string, versionId?: string) {
+	async function install(
+		projectId: string,
+		title: string,
+		versionId?: string,
+		source: ModSource = 'modrinth'
+	) {
 		try {
-			const res = await installMod({ id, projectId, versionId });
+			const res = await installMod({ id, projectId, versionId, source });
 			const deps = res.installed.length - 1;
 			toast.success(`Installed ${title}`, {
 				description:
@@ -222,6 +237,7 @@
 							onVersions={(mod) => {
 								picker = {
 									projectId: mod.projectId!,
+									source: mod.source ?? 'modrinth',
 									title: mod.title,
 									modId: mod.id!,
 									currentVersionId: mod.versionId ?? ''
@@ -240,8 +256,10 @@
 			{:else}
 				<PackBrowser
 					{catalog}
+					bind:source={browseSource}
+					curseforgeConfigured={cfKey.current ?? false}
 					noun={info.noun}
-					description="From Modrinth, for {info.loader} on Minecraft {info.mcVersion}. Required dependencies are installed with them."
+					description="For {info.loader} on Minecraft {info.mcVersion}. Required dependencies are installed with them."
 					actionLabel="Install"
 					installedLabel="Installed"
 					{installedIds}
@@ -256,6 +274,7 @@
 	<ModVersionsSheet
 		bind:open={pickerOpen}
 		{catalog}
+		source={picker.source}
 		projectId={picker.projectId}
 		title={picker.title}
 		noun={info.noun}

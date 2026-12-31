@@ -19,6 +19,7 @@
 		MOD_FILTERS,
 		countByFilter,
 		filterMods,
+		isTracked,
 		reason,
 		type ModListItem
 	} from '#lib/mods/mod-list.js';
@@ -177,7 +178,10 @@
 										<Tooltip.Content>{item.tag?.title}</Tooltip.Content>
 									</Tooltip.Root>
 								{/if}
-								{#if !item.fromModrinth}
+								{#if item.source === 'curseforge'}
+									<Badge variant="outline">CurseForge</Badge>
+								{/if}
+								{#if !isTracked(item)}
 									<Tooltip.Root>
 										<Tooltip.Trigger>
 											{#snippet child({ props })}
@@ -185,7 +189,7 @@
 											{/snippet}
 										</Tooltip.Trigger>
 										<Tooltip.Content>
-											Not from Modrinth, so it has no versions or updates here.
+											Not from Modrinth or CurseForge, so it has no versions or updates here.
 										</Tooltip.Content>
 									</Tooltip.Root>
 								{/if}
@@ -202,7 +206,7 @@
 							<SideTags clientSide={item.clientSide} serverSide={item.serverSide} />
 						</div>
 						<div class="flex w-28 shrink-0 justify-end sm:w-44">
-							{#if onVersions && item.fromModrinth}
+							{#if onVersions && isTracked(item)}
 								<Button
 									variant="ghost"
 									size="sm"
@@ -248,7 +252,7 @@
 										Update to {item.update.versionNumber}
 									</DropdownMenu.Item>
 								{/if}
-								{#if onVersions && item.fromModrinth}
+								{#if onVersions && isTracked(item)}
 									<DropdownMenu.Item onSelect={() => onVersions(item)}>
 										Choose a version…
 									</DropdownMenu.Item>
@@ -263,6 +267,14 @@
 												rel="noreferrer"
 											>
 												Open on Modrinth
+											</a>
+										{/snippet}
+									</DropdownMenu.Item>
+								{:else if item.source === 'curseforge' && item.projectUrl}
+									<DropdownMenu.Item>
+										{#snippet child({ props })}
+											<a {...props} href={item.projectUrl} target="_blank" rel="noreferrer">
+												Open on CurseForge
 											</a>
 										{/snippet}
 									</DropdownMenu.Item>

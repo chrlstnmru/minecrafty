@@ -4,6 +4,7 @@
 	import SearchOffIcon from '@tabler/icons-svelte/icons/search-off';
 
 	import type { Catalog } from '#lib/catalog.js';
+	import type { ModSource } from '#lib/schemas/common.js';
 
 	import ModVersionsSheet from '#lib/components/mod-versions-sheet.svelte';
 	import SideTags from '#lib/components/side-tags.svelte';
@@ -15,6 +16,8 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { UrlParam } from '#lib/url-param.svelte.js';
 
 	let {
@@ -25,6 +28,8 @@
 		installedLabel = 'In use',
 		installedIds,
 		actions = [],
+		source = $bindable<ModSource>('modrinth'),
+		curseforgeConfigured = false,
 		onInstall
 	}: {
 		catalog: Catalog;
@@ -42,7 +47,14 @@
 			doneLabel: string;
 			run: (projectId: string, title: string) => Promise<void>;
 		}[];
-		onInstall: (projectId: string, title: string, versionId?: string) => Promise<void>;
+		source?: ModSource;
+		curseforgeConfigured?: boolean;
+		onInstall: (
+			projectId: string,
+			title: string,
+			versionId?: string,
+			source?: ModSource
+		) => Promise<void>;
 	} = $props();
 
 	const PAGE_SIZE = 20;
@@ -51,7 +63,12 @@
 	let debounced = $state(query.value);
 	let limit = $state(PAGE_SIZE);
 
-	// wait for a pause in typing before asking Modrinth
+	const activeSource = $derived<ModSource>(
+		catalog.supportsCurseForge && curseforgeConfigured ? source : 'modrinth'
+	);
+	const sourceName = $derived(activeSource === 'curseforge' ? 'CurseForge' : 'Modrinth');
+
+	// wait for a pause in typing before asking the provider
 	$effect(() => {
 		const value = query.value;
 		const timer = setTimeout(() => {
@@ -61,7 +78,7 @@
 		return () => clearTimeout(timer);
 	});
 
-	const results = $derived(catalog.search(debounced, limit));
+	const results = $derived(catalog.search(debounced, limit, activeSource));
 
 	let picker = $state<{ projectId: string; title: string } | null>(null);
 	let pickerOpen = $state(false);
@@ -78,15 +95,54 @@
 	</Card.Header>
 	<!-- in a height-bound column the search box stays put and only the results scroll -->
 	<Card.Content class="flex min-h-0 flex-1 flex-col gap-4">
-		<InputGroup.Root>
-			<InputGroup.Addon align="inline-start"><SearchIcon /></InputGroup.Addon>
-			<InputGroup.Input
-				bind:value={query.value}
-				placeholder="Search {noun}s…"
-				autocomplete="off"
-				spellcheck="false"
-			/>
-		</InputGroup.Root>
+		<div class="flex flex-wrap items-center gap-2">
+			<InputGroup.Root class="min-w-0 flex-1">
+				<InputGroup.Addon align="inline-start"><SearchIcon /></InputGroup.Addon>
+				<InputGroup.Input
+					bind:value={query.value}
+					placeholder="Search {noun}s…"
+					autocomplete="off"
+					spellcheck="false"
+				/>
+			</InputGroup.Root>
+			{#if catalog.supportsCurseForge}
+				<ToggleGroup.Root
+					type="single"
+					variant="outline"
+					size="sm"
+					aria-label="Source"
+					value={activeSource}
+					onValueChange={(next) => {
+						if (next === 'modrinth' || (next === 'curseforge' && curseforgeConfigured)) {
+							source = next;
+							limit = PAGE_SIZE;
+						}
+					}}
+				>
+					<ToggleGroup.Item value="modrinth" class="data-[state=on]:bg-primary/15">
+						Modrinth
+					</ToggleGroup.Item>
+					{#if curseforgeConfigured}
+						<ToggleGroup.Item value="curseforge" class="data-[state=on]:bg-primary/15">
+							CurseForge
+						</ToggleGroup.Item>
+					{:else}
+						<Tooltip.Root>
+							<Tooltip.Trigger>
+								{#snippet child({ props })}
+									<span {...props} class="inline-flex">
+										<ToggleGroup.Item value="curseforge" disabled>CurseForge</ToggleGroup.Item>
+									</span>
+								{/snippet}
+							</Tooltip.Trigger>
+							<Tooltip.Content>
+								Add a CurseForge API key in Settings to browse CurseForge.
+							</Tooltip.Content>
+						</Tooltip.Root>
+					{/if}
+				</ToggleGroup.Root>
+			{/if}
+		</div>
 
 		<svelte:boundary>
 			{const found = $derived(await results)}
@@ -138,7 +194,12 @@
 								{#if installed}
 									<Button size="sm" variant="secondary" disabled>{installedLabel}</Button>
 								{:else}
-									<Button size="sm" onClickPromise={() => onInstall(hit.project_id, hit.title)}>
+									<Button
+										size="sm"
+										onClickPromise={() =>
+											onInstall(hit.project_id, hit.title, undefined, activeSource)
+										}
+									>
 										{actionLabel}
 									</Button>
 								{/if}
@@ -182,7 +243,10 @@
 							>
 								Versions
 							</Button>
-							<Button size="sm" onClickPromise={() => onInstall(hit.project_id, hit.title)}>
+							<Button
+								size="sm"
+								onClickPromise={() => onInstall(hit.project_id, hit.title, undefined, activeSource)}
+							>
 								{actionLabel}
 							</Button>
 						{/if}
@@ -215,10 +279,10 @@
 			{#snippet failed(error, reset)}
 				<Empty.Root class="border" role="alert">
 					<Empty.Header>
-						<Empty.Title>Could not search Modrinth</Empty.Title>
+						<Empty.Title>Could not search {sourceName}</Empty.Title>
 						<Empty.Description>
 							{(error as { body?: { message?: string } }).body?.message ??
-								'Modrinth did not answer.'}
+								`${sourceName} did not answer.`}
 							Try again in a moment.
 						</Empty.Description>
 					</Empty.Header>
@@ -235,9 +299,10 @@
 	<ModVersionsSheet
 		bind:open={pickerOpen}
 		{catalog}
+		source={activeSource}
 		projectId={picker.projectId}
 		title={picker.title}
 		{noun}
-		onSelect={(versionId) => onInstall(picker!.projectId, picker!.title, versionId)}
+		onSelect={(versionId) => onInstall(picker!.projectId, picker!.title, versionId, activeSource)}
 	/>
 {/if}
