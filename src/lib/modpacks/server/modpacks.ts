@@ -22,16 +22,18 @@ import { downloadFile } from '#lib/server/download.js';
 import * as jobs from '#lib/server/instance-jobs.js';
 import { installBase, insertInstance, serverDir, type NewInstance } from '#lib/server/instances.js';
 import * as modrinth from '#lib/server/modrinth.js';
+import { curseforgeFingerprint } from '#lib/server/murmur2.js';
 
-import { resolveCfPack, type CfTrackedMod } from './cfpack';
+import { readCfManifest, readCfServerPack, resolveCfPack, type CfTrackedMod } from './cfpack';
 import { writeManifest } from './modpack-manifest';
 import { readMrpack, safeJoin, type IndexFile, type Mrpack } from './mrpack';
 import { writePendingFiles, type PendingFile } from './pending-files';
 
-// Modpacks from Modrinth: finding them, fetching a version's .mrpack, and making an instance
-// from a pack (a Modrinth one, or a builder pack read the same way).
+// Modpacks from Modrinth and CurseForge: finding them, fetching a version's pack archive, and
+// making an instance from a pack (a Modrinth/CurseForge one, or a builder pack read the same way).
 
 const MAX_PACK_BYTES = 600 * 1024 * 1024;
+const MAX_SERVER_PACK_BYTES = 2 * 1024 * 1024 * 1024;
 const DOWNLOAD_CONCURRENCY = 6;
 
 // the hosts allowed for modpack downloads (Modrinth .mrpack allowlist + CurseForge CDNs)
@@ -64,6 +66,8 @@ export type ModpackSummary = {
 	overrides: number;
 	/** CurseForge files with third-party downloads disabled that will need manual upload */
 	blockedCount?: number;
+	/** true when using an official CurseForge Server Pack zip (server jars bundled, 0 manual uploads) */
+	serverPack?: boolean;
 };
 
 export type LoadedPack = {
@@ -71,6 +75,7 @@ export type LoadedPack = {
 	mrpack: Mrpack;
 	blocked?: PendingFile[];
 	curseforgeTracked?: Map<string, CfTrackedMod>;
+	isCurseForgeServerPack?: boolean;
 };
 
 /** What a pack is, for the pages: the counts come from the pack, the names from where it was found. */
@@ -187,6 +192,59 @@ export async function loadCurseForgeModpack(
 	}
 
 	const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
+
+	// Prefer the official CurseForge Server Pack when published: server jars are pre-bundled with
+	// client-only mods stripped and zero third-party-blocked manual downloads.
+	if (file.serverPackFileId) {
+		try {
+			const serverFile = await curseforge.getModFile(modId, file.serverPackFileId);
+			const serverUrl =
+				serverFile.downloadUrl ??
+				(await curseforge.getFileDownloadUrl(modId, file.serverPackFileId));
+			if (serverUrl && serverFile.fileLength <= MAX_SERVER_PACK_BYTES) {
+				const serverPath = join(cacheDir, `cf-server-${serverFile.id}.zip`);
+				const serverSha1 = curseforgeSha1(serverFile)?.toLowerCase();
+				if (!(await Bun.file(serverPath).exists())) {
+					await downloadFile(serverPath, {
+						url: serverUrl,
+						hash: serverSha1 ? { algo: 'sha1', value: serverSha1 } : undefined
+					});
+				}
+				const clientMeta = readCfManifest(bytes);
+				const serverBytes = new Uint8Array(await Bun.file(serverPath).arrayBuffer());
+				const serverMrpack = readCfServerPack(serverBytes, {
+					name: mod.name || clientMeta.manifest.name,
+					summary: '',
+					versionNumber: file.displayName || clientMeta.manifest.version || '1.0.0',
+					mcVersion: clientMeta.manifest.minecraft.version,
+					loader: clientMeta.loader,
+					loaderVersion: clientMeta.loaderVersion
+				});
+				if (serverMrpack) {
+					return {
+						mrpack: serverMrpack,
+						blocked: [],
+						isCurseForgeServerPack: true,
+						summary: {
+							...summarize(serverMrpack, {
+								projectId: String(mod.id),
+								versionId: String(file.id),
+								versionNumber: file.displayName || serverMrpack.versionNumber,
+								name: mod.name || serverMrpack.name,
+								iconUrl: mod.logo?.thumbnailUrl ?? mod.logo?.url ?? null
+							}),
+							downloadBytes: serverFile.fileLength,
+							blockedCount: 0,
+							serverPack: true
+						}
+					};
+				}
+			}
+		} catch {
+			// Fall back to resolving the client manifest if the server pack cannot be fetched/parsed
+		}
+	}
+
 	const { mrpack, blocked, tracked } = await resolveCfPack(bytes);
 	return {
 		mrpack,
@@ -302,6 +360,62 @@ export function trackCurseForgeMods(
 	addNewMods(rows);
 }
 
+/** Best-effort Murmur2 fingerprint tracking for jars extracted from a CurseForge Server Pack. */
+async function trackCurseForgeServerPackMods(instanceId: number, server: string) {
+	const jarPaths: { rel: string; fp: number }[] = [];
+	for (const folder of ['mods', 'plugins']) {
+		const dir = join(server, folder);
+		try {
+			for (const name of readdirSync(dir)) {
+				if (!name.toLowerCase().endsWith('.jar')) continue;
+				const bytes = new Uint8Array(await Bun.file(join(dir, name)).arrayBuffer());
+				jarPaths.push({ rel: `${folder}/${name}`, fp: curseforgeFingerprint(bytes) });
+			}
+		} catch {
+			// folder does not exist
+		}
+	}
+	if (!jarPaths.length) return;
+	try {
+		const { exactMatches } = await curseforge.getFingerprints(jarPaths.map((j) => j.fp));
+		if (!exactMatches.length) return;
+		const mods = new Map(
+			(await curseforge.getMods(exactMatches.map((m) => m.id))).map((m) => [m.id, m])
+		);
+		const byFp = new Map(exactMatches.map((m) => [m.file.fileFingerprint, m]));
+		const seen = new Set<string>();
+		const rows: ReturnType<typeof modRow>[] = [];
+		for (const { rel, fp } of jarPaths) {
+			const match = byFp.get(fp);
+			if (!match) continue;
+			const projectId = String(match.id);
+			if (seen.has(projectId)) continue;
+			seen.add(projectId);
+			const mod = mods.get(match.id);
+			rows.push(
+				modRow({
+					instanceId,
+					source: 'curseforge',
+					projectId,
+					version: {
+						id: String(match.file.id),
+						version_number: match.file.displayName || match.file.fileName
+					},
+					project: mod
+						? { title: mod.name, icon_url: mod.logo?.thumbnailUrl ?? mod.logo?.url ?? null }
+						: undefined,
+					file: rel,
+					url: mod?.links?.websiteUrl ?? null,
+					hash: String(fp)
+				})
+			);
+		}
+		addNewMods(rows);
+	} catch {
+		// keep jars as local mods if CurseForge fingerprint lookup fails
+	}
+}
+
 async function finishImport(
 	row: typeof instances.$inferSelect,
 	pack: LoadedPack,
@@ -317,7 +431,9 @@ async function finishImport(
 	const overrides = await extractOverrides(pack.mrpack, server);
 
 	progress('Recording mods');
-	if (pack.curseforgeTracked) {
+	if (pack.isCurseForgeServerPack) {
+		await trackCurseForgeServerPackMods(row.id, server);
+	} else if (pack.curseforgeTracked) {
 		trackCurseForgeMods(row.id, pack.mrpack.files, pack.curseforgeTracked);
 	} else {
 		await trackMods(row.id, pack.mrpack.files);

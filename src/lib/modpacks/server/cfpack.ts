@@ -13,11 +13,11 @@ import * as curseforge from '#lib/server/curseforge.js';
 import { CF_CLASS, type CurseForgeFile, type CurseForgeMod } from '#lib/server/curseforge.js';
 import { Zip, type ZipEntry } from '#lib/server/zip.js';
 
-import type { IndexFile, Mrpack } from './mrpack';
+import type { IndexFile, Mrpack, PackFields } from './mrpack';
 import type { PendingFile } from './pending-files';
 
 const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
-const MAX_EXTRACT_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_EXTRACT_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 
 type CfManifest = {
@@ -217,4 +217,81 @@ export async function resolveCfPack(
 	};
 
 	return { mrpack, blocked, tracked };
+}
+
+const SKIP_ROOT_FILES = new Set([
+	'eula.txt',
+	'user_jvm_args.txt',
+	'server.jar',
+	'run.sh',
+	'run.bat',
+	'start.sh',
+	'start.bat',
+	'variables.txt'
+]);
+
+const SKIP_ROOT_PATTERNS = [
+	/\.(sh|bat|cmd|ps1)$/i,
+	/installer.*\.jar$/i,
+	/^(fabric-server|minecraft_server|forge-|neoforge-).*\.jar$/i
+];
+
+function shouldSkipServerPackEntry(rel: string): boolean {
+	if (rel.startsWith('libraries/')) return true;
+	if (rel.includes('/')) return false;
+	const lower = rel.toLowerCase();
+	if (SKIP_ROOT_FILES.has(lower)) return true;
+	return SKIP_ROOT_PATTERNS.some((re) => re.test(rel));
+}
+
+/**
+ * Reads an official CurseForge Server Pack zip (bundled `mods/`, `config/`, etc.), stripping any
+ * single top-level wrapper folder and omitting launcher scripts / `libraries/` owned by the panel.
+ * Returns `null` if the zip is actually a `manifest.json` pack so the caller can resolve it instead.
+ */
+export function readCfServerPack(bytes: Uint8Array, meta: PackFields): Mrpack | null {
+	const zip = new Zip(bytes);
+	const files = zip.entries.filter((e) => !e.isDir);
+	if (!files.length) throw new Error('The CurseForge server pack is empty');
+
+	const normalized = files.map((e) => ({
+		entry: e,
+		name: e.name.replaceAll('\\', '/').replace(/^\/+/, '')
+	}));
+
+	// Many CurseForge server packs wrap everything in a single folder like `PackName-Server/`
+	const firstSegments = new Set(
+		normalized.map((item) => (item.name.includes('/') ? item.name.split('/')[0] : ''))
+	);
+	const wrapper =
+		firstSegments.size === 1 && ![...firstSegments][0].includes('.') && [...firstSegments][0] !== ''
+			? `${[...firstSegments][0]}/`
+			: '';
+
+	const overrides = new Map<string, ZipEntry>();
+	let total = 0;
+
+	for (const { entry, name } of normalized) {
+		const rel = wrapper && name.startsWith(wrapper) ? name.slice(wrapper.length) : name;
+		if (!rel) continue;
+		if (rel === 'manifest.json') return null;
+		if (shouldSkipServerPackEntry(rel)) continue;
+		if (entry.size > MAX_FILE_BYTES) throw new Error(`${rel} is too large`);
+		total += entry.size;
+		if (total > MAX_EXTRACT_BYTES) throw new Error('The server pack unpacks to too much data');
+		const safe = safeEntryName(rel);
+		if (isAbsolute(rel) || !safe) throw new Error(`Refusing unsafe path "${rel}"`);
+		overrides.set(safe, entry);
+	}
+
+	return {
+		...meta,
+		files: [],
+		overrides,
+		configs: (folders) => {
+			if (!folders.includes('overrides')) return new Map();
+			return new Map([...overrides].map(([rel, e]) => [`overrides/${rel}`, e]));
+		},
+		read: (e) => zip.read(e)
+	};
 }

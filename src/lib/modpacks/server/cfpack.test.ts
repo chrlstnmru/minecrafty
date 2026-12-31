@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CF_CLASS, CF_HASH_ALGO, CF_RELEASE } from '#lib/server/curseforge.js';
 import { zipOf } from '#test/zip.js';
 
-import { parseCfLoader, readCfManifest, resolveCfPack } from './cfpack';
+import { parseCfLoader, readCfManifest, readCfServerPack, resolveCfPack } from './cfpack';
 
 function makePackZip(manifest: unknown, extra: Record<string, string> = {}) {
 	return zipOf({ 'manifest.json': JSON.stringify(manifest), ...extra });
@@ -192,5 +192,45 @@ describe('readCfManifest & resolveCfPack', () => {
 			'datapacks/Data.zip'
 		]);
 		expect(resolved.mrpack.files[0].hashes.sha1).toBe('abcdef');
+	});
+});
+
+describe('readCfServerPack', () => {
+	const meta = {
+		name: 'DeceasedCraft',
+		summary: '',
+		versionNumber: '5.11.24',
+		mcVersion: '1.20.1',
+		loader: 'forge' as const,
+		loaderVersion: '47.4.10'
+	};
+
+	it('strips a single wrapper folder and skips launcher scripts and libraries', async () => {
+		const zip = await zipOf({
+			'DeceasedCraft-Server/mods/jei.jar': 'jar-bytes',
+			'DeceasedCraft-Server/config/common.toml': 'a = 1',
+			'DeceasedCraft-Server/kubejs/server.js': '// ok',
+			'DeceasedCraft-Server/run.sh': '#!/bin/sh',
+			'DeceasedCraft-Server/StartServer.bat': 'java -jar server.jar',
+			'DeceasedCraft-Server/eula.txt': 'eula=true',
+			'DeceasedCraft-Server/libraries/net/minecraftforge/forge.jar': 'lib',
+			'DeceasedCraft-Server/forge-1.20.1-47.4.10-installer.jar': 'installer'
+		});
+		const pack = readCfServerPack(zip, meta);
+		expect(pack).not.toBeNull();
+		expect([...pack!.overrides.keys()].sort()).toEqual([
+			'config/common.toml',
+			'kubejs/server.js',
+			'mods/jei.jar'
+		]);
+		expect(pack!.files).toEqual([]);
+	});
+
+	it('returns null when the zip contains a manifest.json', async () => {
+		const zip = await makePackZip({
+			minecraft: { version: '1.20.1' },
+			name: 'ManifestOnly'
+		});
+		expect(readCfServerPack(zip, meta)).toBeNull();
 	});
 });

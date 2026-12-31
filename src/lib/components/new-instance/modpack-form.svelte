@@ -314,23 +314,32 @@
 									<span class="text-muted-foreground">{s.loaderVersion}</span>
 								{/if}
 							</dd>
-							<dt class="text-muted-foreground">Downloads</dt>
-							<dd>
-								{s.files} files{s.downloadBytes ? `, ${megabytes(s.downloadBytes)}` : ''}
-								{#if s.clientOnly}
-									<span class="text-muted-foreground">({s.clientOnly} client only)</span>
-								{/if}
-							</dd>
-							{#if s.overrides}
-								<dt class="text-muted-foreground">Config</dt>
-								<dd>{s.overrides} files copied from the pack</dd>
-							{/if}
-							{#if s.blockedCount}
-								<dt class="text-muted-foreground">Manual</dt>
-								<dd class="text-warning">
-									{s.blockedCount} {s.blockedCount === 1 ? 'file needs' : 'files need'} manual
-									upload after install
+							{#if s.serverPack}
+								<dt class="text-muted-foreground">Server pack</dt>
+								<dd>
+									Official server pack ({s.overrides} files{s.downloadBytes
+										? `, ${megabytes(s.downloadBytes)}`
+										: ''}, no manual uploads)
 								</dd>
+							{:else}
+								<dt class="text-muted-foreground">Downloads</dt>
+								<dd>
+									{s.files} files{s.downloadBytes ? `, ${megabytes(s.downloadBytes)}` : ''}
+									{#if s.clientOnly}
+										<span class="text-muted-foreground">({s.clientOnly} client only)</span>
+									{/if}
+								</dd>
+								{#if s.overrides}
+									<dt class="text-muted-foreground">Config</dt>
+									<dd>{s.overrides} files copied from the pack</dd>
+								{/if}
+								{#if s.blockedCount}
+									<dt class="text-muted-foreground">Manual</dt>
+									<dd class="text-warning">
+										{s.blockedCount}
+										{s.blockedCount === 1 ? 'file needs' : 'files need'} manual upload after install
+									</dd>
+								{/if}
 							{/if}
 						</dl>
 					{/if}
