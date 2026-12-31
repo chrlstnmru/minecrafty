@@ -12,17 +12,13 @@
 	import PencilIcon from '@tabler/icons-svelte/icons/pencil';
 	import TrashIcon from '@tabler/icons-svelte/icons/trash';
 	import UploadIcon from '@tabler/icons-svelte/icons/upload';
-	import WandIcon from '@tabler/icons-svelte/icons/wand';
 	import { onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import type { SaveResult } from '#lib/files/file-drafts.svelte.js';
-
-	import CodeEditor from '#lib/components/config-editor/code-editor.svelte';
-	import DiscardDialog from '#lib/components/discard-dialog.svelte';
 	import FileTree from '#lib/components/file-tree.svelte';
-	import FolderPicker from '#lib/components/folder-picker.svelte';
-	import SaveBar from '#lib/components/save-bar.svelte';
+	import DraftEditor from '#lib/components/files/draft-editor.svelte';
+	import DraftSaveBar from '#lib/components/files/draft-save-bar.svelte';
+	import MoveFolderDialog from '#lib/components/files/move-folder-dialog.svelte';
 	import SelectionBar from '#lib/components/selection-bar.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -30,9 +26,7 @@
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { formatKind } from '#lib/config-format.js';
 	import {
 		CONFIG_SIDES,
 		DEFAULT_SIDE,
@@ -41,7 +35,8 @@
 		SIDE_HINTS
 	} from '#lib/config-sides.js';
 	import { isEditable } from '#lib/editable.js';
-	import { canMoveInto, decodeDrag, TREE_DRAG_TYPE } from '#lib/files/file-tree.js';
+	import { downloadZip } from '#lib/files/download-zip.js';
+	import { decodeDrag, TREE_DRAG_TYPE } from '#lib/files/file-tree.js';
 	import {
 		batches,
 		collectEntries,
@@ -50,7 +45,7 @@
 		type FsEntry,
 		type UploadItem
 	} from '#lib/files/upload-entries.js';
-	import { childFolders, insideAny } from '#lib/folder-picker.js';
+	import { childFolders } from '#lib/folder-picker.js';
 	import { formatBytes } from '#lib/format.js';
 	import { getLocalPack, readPackConfig, savePackChanges } from '#lib/modpacks/builder.remote.js';
 	import { PackConfigs } from '#lib/modpacks/pack-configs.svelte.js';
@@ -75,9 +70,6 @@
 		class?: string;
 	} = $props();
 
-	const message = (e: unknown, fallback: string) =>
-		(e as { body?: { message?: string } }).body?.message ?? fallback;
-
 	const configs = new PackConfigs(`pack-${untrack(() => id)}`, () => files, {
 		read: (path) => readPackConfig({ id, path }),
 		save: (changes) => savePackChanges({ id, ...changes }),
@@ -94,42 +86,9 @@
 	const where = $derived(target);
 
 	const open = $derived(drafts.open);
-	const entry = $derived(drafts.current);
-	const file = $derived(drafts.file);
-	const dirty = $derived(entry ? entry.content !== entry.loaded : false);
-	const unsaved = $derived(open ? drafts.dirty(open) : false);
 
 	onDestroy(() => configs.destroy());
 	beforeNavigate((navigation) => drafts.leave(navigation, (url) => void goto(url)));
-
-	/** The Discard button: an edit goes back to the saved text (undo brings it back), a new file is asked about. */
-	function discardEdits() {
-		if (!open || !entry) return;
-		if (entry.isNew) drafts.askDiscard([open]);
-		else drafts.revert(open);
-	}
-
-	/** Saves what is waiting together, as one revision; one part refused stops it all. */
-	async function saveAll(only?: string[]) {
-		if (!canWrite) return;
-		const result: SaveResult = await drafts.saveAll(only);
-		if (!result) return;
-		if ('saved' in result) {
-			toast.success(result.saved === 1 ? 'Saved' : `Saved ${result.saved} changes`);
-			return;
-		}
-		const { message: text, path, stale } = result.failed;
-		if (path && stale)
-			toast.error(text, {
-				action: {
-					label: 'Reload',
-					onClick: () => drafts.askDiscard([path], () => void drafts.refetch(path))
-				}
-			});
-		else toast.error(text);
-	}
-
-	const save = () => (open ? saveAll([open]) : undefined);
 
 	// a new file or folder is named inside `dir` (the folder picked when it was asked for); a rename takes a whole path
 	let naming = $state<Naming | null>(null);
@@ -178,10 +137,9 @@
 		toast(`${label} will be deleted when you save`);
 	}
 
-	function bulkMove() {
-		bulkMoveOpen = false;
+	function bulkMove(folder: string) {
 		const moves = chosen
-			.map((path) => ({ from: path, to: joinPath(moveTo, nameOf(path)) }))
+			.map((path) => ({ from: path, to: joinPath(folder, nameOf(path)) }))
 			.filter((move) => move.from !== move.to);
 		if (configs.movePaths(moves)) configs.clearSelection();
 	}
@@ -191,18 +149,7 @@
 	async function download() {
 		downloading = true;
 		try {
-			const body = new FormData();
-			for (const path of chosen) body.append('path', path);
-			const res = await fetch(`/modpacks/${id}/overrides/download`, { method: 'POST', body });
-			if (!res.ok) throw new Error(((await res.json()) as { message?: string }).message);
-			const name = /filename\*=UTF-8''([^;]+)/.exec(
-				res.headers.get('Content-Disposition') ?? ''
-			)?.[1];
-			const link = document.createElement('a');
-			link.href = URL.createObjectURL(await res.blob());
-			link.download = name ? decodeURIComponent(name) : 'config-files.zip';
-			link.click();
-			setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+			await downloadZip(`/modpacks/${id}/overrides/download`, chosen, 'config-files.zip');
 		} catch (e) {
 			toast.error(e instanceof Error && e.message ? e.message : 'Could not make the zip');
 		} finally {
@@ -543,43 +490,14 @@
 					</Empty.Header>
 				</Empty.Root>
 			{:else}
-				<div class="flex flex-wrap items-center gap-2">
-					<span class="min-w-0 flex-1 truncate font-mono text-sm">{open}</span>
-					{#if entry?.isNew}
-						<span class="text-xs text-muted-foreground">New file, not saved yet</span>
-					{:else if dirty}
-						<span class="text-xs text-muted-foreground">Unsaved changes</span>
-					{/if}
-					{#if canWrite}
-						{#if formatKind(open)}
-							<Button variant="outline" onclick={() => drafts.format()} disabled={file?.loading}>
-								<WandIcon />Format
-							</Button>
-							<Separator orientation="vertical" />
-						{/if}
-						<Button variant="destructive-ghost" onclick={discardEdits} disabled={!unsaved}>
-							Discard
-						</Button>
-						<Button onclick={save} loading={drafts.saving} disabled={!unsaved}>Save</Button>
-					{/if}
-				</div>
-				{#if file?.error}
-					<p class="text-sm text-destructive" role="alert">
-						{message(file.error, 'Could not open this file.')}
-					</p>
-				{:else if entry && (entry.isNew || file?.current)}
-					{#key entry.key}
-						<CodeEditor
-							bind:value={entry.content}
-							filename={open}
-							modelKey={drafts.modelKey(open)}
-							readonly={!canWrite}
-							onsave={save}
-							onformat={canWrite ? () => drafts.format() : undefined}
-							class="max-md:h-96"
-						/>
-					{/key}
-				{/if}
+				<DraftEditor
+					{drafts}
+					readonly={!canWrite}
+					toolbar="top"
+					showPath
+					plural="changes"
+					editorClass="max-md:h-96"
+				/>
 			{/if}
 		</div>
 	</Card.Content>
@@ -642,45 +560,23 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<DiscardDialog {drafts} allDetail="edits, new files, moves or deletes. All of them are dropped." />
+<DraftSaveBar
+	{drafts}
+	readonly={!canWrite}
+	plural="changes"
+	allDetail="edits, new files, moves or deletes. All of them are dropped."
+/>
 
-<Dialog.Root bind:open={bulkMoveOpen}>
-	<Dialog.Content>
-		<Dialog.Header>
-			<Dialog.Title>Move {chosenLabel}</Dialog.Title>
-			<Dialog.Description>
-				Open the folder to move into. Each item keeps its name, and nothing moves if a name is
-				already there.
-			</Dialog.Description>
-		</Dialog.Header>
-		<FolderPicker
-			bind:folder={moveTo}
-			list={(folder) => childFolders(folderPaths, folder)}
-			exclude={(folder) => insideAny(folder, chosen)}
-			rootLabel="pack"
-		/>
-		<Dialog.Footer>
-			<Button type="button" variant="ghost" onclick={() => (bulkMoveOpen = false)}>Cancel</Button>
-			<Button class="min-w-0" disabled={!moveTo || !canMoveInto(chosen, moveTo)} onclick={bulkMove}>
-				<span class="truncate">{moveTo ? `Move to ${moveTo}` : 'Open a folder to move into'}</span>
-			</Button>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
-
-{#if canWrite && changeCount}
-	<SaveBar
-		{changeCount}
-		noun={['file', 'files']}
-		error={drafts.saveError}
-		saving={drafts.saving}
-		canSave={!drafts.saving}
-		saveLabel="Save all"
-		discardLabel="Discard all"
-		onsave={() => saveAll()}
-		ondiscard={() => drafts.askDiscardAll()}
-	/>
-{/if}
+<MoveFolderDialog
+	bind:open={bulkMoveOpen}
+	bind:folder={moveTo}
+	{chosen}
+	label={chosenLabel}
+	list={(folder) => childFolders(folderPaths, folder)}
+	rootLabel="pack"
+	requireSubfolder
+	onmove={bulkMove}
+/>
 
 {#if chosen.length}
 	<SelectionBar

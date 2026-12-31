@@ -18,7 +18,6 @@
 	import PencilIcon from '@tabler/icons-svelte/icons/pencil';
 	import TrashIcon from '@tabler/icons-svelte/icons/trash';
 	import UploadIcon from '@tabler/icons-svelte/icons/upload';
-	import WandIcon from '@tabler/icons-svelte/icons/wand';
 	import {
 		createSortedRowModel,
 		createTable,
@@ -34,12 +33,11 @@
 
 	import type { FileEntry } from '#lib/files/server/files.js';
 
-	import CodeEditor from '#lib/components/config-editor/code-editor.svelte';
-	import DiscardDialog from '#lib/components/discard-dialog.svelte';
+	import DraftEditor from '#lib/components/files/draft-editor.svelte';
+	import DraftSaveBar from '#lib/components/files/draft-save-bar.svelte';
+	import MoveFolderDialog from '#lib/components/files/move-folder-dialog.svelte';
 	import UploadDialog from '#lib/components/files/upload-dialog.svelte';
-	import FolderPicker from '#lib/components/folder-picker.svelte';
 	import Notice from '#lib/components/notice.svelte';
-	import SaveBar from '#lib/components/save-bar.svelte';
 	import SelectionBar from '#lib/components/selection-bar.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
@@ -53,11 +51,10 @@
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { formatKind } from '#lib/config-format.js';
 	import { isEditable } from '#lib/editable.js';
+	import { downloadZip } from '#lib/files/download-zip.js';
 	import { DragMove } from '#lib/files/drag-move.svelte.js';
-	import { FileDrafts, type SaveResult } from '#lib/files/file-drafts.svelte.js';
-	import { canMoveInto } from '#lib/files/file-tree.js';
+	import { FileDrafts } from '#lib/files/file-drafts.svelte.js';
 	import {
 		listFiles,
 		newFile,
@@ -70,7 +67,6 @@
 		saveFiles
 	} from '#lib/files/files.remote.js';
 	import { readDropped, type UploadItem } from '#lib/files/upload-entries.js';
-	import { insideAny } from '#lib/folder-picker.js';
 	import { formatBytes } from '#lib/format.js';
 	import { joinPath, nameOf, parentOf, under } from '#lib/paths.js';
 
@@ -162,30 +158,6 @@
 			toast.error(message(e, 'Delete failed'));
 		}
 	}
-
-	/** Saves these files together; one that fails stops them all. */
-	async function saveAll(paths: string[]) {
-		showSaved(await drafts.saveAll(paths));
-	}
-
-	function showSaved(result: SaveResult) {
-		if (!result) return;
-		if ('saved' in result) {
-			toast.success(result.saved === 1 ? 'Saved' : `Saved ${result.saved} files`);
-			return;
-		}
-		const { message: text, path, stale } = result.failed;
-		if (path && stale)
-			toast.error(text, {
-				action: {
-					label: 'Reload',
-					onClick: () => drafts.askDiscard([path], () => void drafts.refetch(path))
-				}
-			});
-		else toast.error(text);
-	}
-
-	const save = () => (editing ? saveAll([editing]) : undefined);
 
 	const features = tableFeatures({
 		rowSortingFeature,
@@ -301,9 +273,8 @@
 		}
 	}
 
-	async function moveSelected() {
-		moveOpen = false;
-		if (await moveInto(chosen, moveTo)) table.resetRowSelection(true);
+	async function moveSelected(folder: string) {
+		if (await moveInto(chosen, folder)) table.resetRowSelection(true);
 	}
 
 	/** The folders in a folder that can take a move: not the install's, nor a running server's world. */
@@ -336,18 +307,7 @@
 	async function downloadSelected() {
 		downloading = true;
 		try {
-			const body = new FormData();
-			for (const selected of chosen) body.append('path', selected);
-			const res = await fetch(`/instances/${id}/files/download`, { method: 'POST', body });
-			if (!res.ok) throw new Error(((await res.json()) as { message?: string }).message);
-			const name = /filename\*=UTF-8''([^;]+)/.exec(
-				res.headers.get('Content-Disposition') ?? ''
-			)?.[1];
-			const link = document.createElement('a');
-			link.href = URL.createObjectURL(await res.blob());
-			link.download = name ? decodeURIComponent(name) : 'files.zip';
-			link.click();
-			setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+			await downloadZip(`/instances/${id}/files/download`, chosen, 'files.zip');
 		} catch (e) {
 			toast.error(e instanceof Error && e.message ? e.message : 'Could not make the zip');
 		} finally {
@@ -743,95 +703,22 @@
 					lost. Stop the server first.
 				</Notice>
 			{/if}
-			{#if drafts.file?.error}
-				<p class="text-sm text-destructive" role="alert">
-					{message(drafts.file.error, 'Could not open this file.')}
-				</p>
-			{:else if drafts.current && drafts.file?.current}
-				{#key drafts.current.key}
-					<CodeEditor
-						bind:value={drafts.current.content}
-						filename={editing ?? ''}
-						modelKey={drafts.modelKey(editing ?? '')}
-						onsave={save}
-						onformat={() => drafts.format()}
-						class="min-h-0 flex-1"
-					/>
-				{/key}
-			{:else}
-				<Skeleton class="min-h-0 flex-1" />
-			{/if}
-			<div class="flex items-center justify-end gap-2">
-				{#if editing && drafts.dirty(editing)}
-					<span class="me-auto text-xs text-muted-foreground">Unsaved changes</span>
-				{/if}
-				{#if editing && formatKind(editing)}
-					<Button
-						variant="outline"
-						onclick={() => drafts.format()}
-						disabled={!drafts.file?.current}
-					>
-						<WandIcon />Format
-					</Button>
-				{/if}
-				<Button
-					variant="destructive-ghost"
-					onclick={() => editing && drafts.revert(editing)}
-					disabled={!editing || !drafts.dirty(editing)}
-				>
-					Discard
-				</Button>
-				<Button
-					onclick={save}
-					loading={drafts.saving}
-					disabled={!editing || !drafts.dirty(editing)}
-				>
-					Save
-				</Button>
-			</div>
+			<DraftEditor {drafts} showSkeleton editorClass="min-h-0 flex-1" />
 		</div>
 	</Sheet.Content>
 </Sheet.Root>
 
-<DiscardDialog {drafts} />
+<DraftSaveBar {drafts} />
 
-<Dialog.Root bind:open={moveOpen}>
-	<Dialog.Content>
-		<Dialog.Header>
-			<Dialog.Title>Move {chosenLabel}</Dialog.Title>
-			<Dialog.Description>
-				Open the folder to move into. Each item keeps its name, and nothing moves if a name is
-				already there.
-			</Dialog.Description>
-		</Dialog.Header>
-		<FolderPicker
-			bind:folder={moveTo}
-			list={foldersIn}
-			exclude={(folder) => insideAny(folder, chosen)}
-			rootLabel="server"
-		/>
-		<Dialog.Footer>
-			<Button type="button" variant="ghost" onclick={() => (moveOpen = false)}>Cancel</Button>
-			<Button class="min-w-0" disabled={!canMoveInto(chosen, moveTo)} onclick={moveSelected}>
-				<span class="truncate">Move to {moveTo || 'the server folder'}</span>
-			</Button>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
-
-{#if drafts.changeCount}
-	<SaveBar
-		changeCount={drafts.changeCount}
-		noun={['file', 'files']}
-		error={drafts.saveError}
-		saving={drafts.saving}
-		canSave={!drafts.saving}
-		saveLabel="Save all"
-		discardLabel="Discard all"
-		onsave={() => saveAll(drafts.unsavedPaths)}
-		ondiscard={() => drafts.askDiscardAll()}
-	/>
-{/if}
+<MoveFolderDialog
+	bind:open={moveOpen}
+	bind:folder={moveTo}
+	{chosen}
+	label={chosenLabel}
+	list={foldersIn}
+	rootLabel="server"
+	onmove={moveSelected}
+/>
 
 {#if chosen.length}
 	<SelectionBar
