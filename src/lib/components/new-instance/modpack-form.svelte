@@ -317,9 +317,8 @@
 							{#if s.serverPack}
 								<dt class="text-muted-foreground">Server pack</dt>
 								<dd>
-									Official server pack ({s.overrides} files{s.downloadBytes
-										? `, ${megabytes(s.downloadBytes)}`
-										: ''}, no manual uploads)
+									Official server pack ({s.downloadBytes ? `${megabytes(s.downloadBytes)}, ` : ''}no
+									manual uploads)
 								</dd>
 							{:else}
 								<dt class="text-muted-foreground">Downloads</dt>

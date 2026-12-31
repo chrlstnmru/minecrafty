@@ -1,9 +1,18 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { CF_CLASS, CF_HASH_ALGO, CF_RELEASE } from '#lib/server/curseforge.js';
 import { zipOf } from '#test/zip.js';
 
-import { parseCfLoader, readCfManifest, readCfServerPack, resolveCfPack } from './cfpack';
+import {
+	extractCfServerPack,
+	parseCfLoader,
+	readCfManifest,
+	readCfServerPack,
+	resolveCfPack
+} from './cfpack';
 
 function makePackZip(manifest: unknown, extra: Record<string, string> = {}) {
 	return zipOf({ 'manifest.json': JSON.stringify(manifest), ...extra });
@@ -226,11 +235,27 @@ describe('readCfServerPack', () => {
 		expect(pack!.files).toEqual([]);
 	});
 
-	it('returns null when the zip contains a manifest.json', async () => {
-		const zip = await makePackZip({
-			minecraft: { version: '1.20.1' },
-			name: 'ManifestOnly'
-		});
-		expect(readCfServerPack(zip, meta)).toBeNull();
+	it('streams server pack straight from disk with wrapper stripping and SHA-1 hashes', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'cf-sp-'));
+		try {
+			const zipBytes = await zipOf({
+				'Pack-Server/mods/jei.jar': 'jar-bytes',
+				'Pack-Server/config/test.toml': 'ok = true',
+				'Pack-Server/run.sh': '#!/bin/sh',
+				'Pack-Server/libraries/forge.jar': 'lib'
+			});
+			const zipPath = join(dir, 'server.zip');
+			const dest = join(dir, 'out');
+			writeFileSync(zipPath, zipBytes);
+
+			const res = await extractCfServerPack(zipPath, dest);
+			expect(res.files).toBe(2);
+			expect(Object.keys(res.hashes).sort()).toEqual(['config/test.toml', 'mods/jei.jar']);
+			expect(existsSync(join(dest, 'mods/jei.jar'))).toBe(true);
+			expect(existsSync(join(dest, 'run.sh'))).toBe(false);
+			expect(existsSync(join(dest, 'libraries/forge.jar'))).toBe(false);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
