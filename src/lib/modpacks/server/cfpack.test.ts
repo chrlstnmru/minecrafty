@@ -120,4 +120,77 @@ describe('readCfManifest & resolveCfPack', () => {
 			manualUrl: 'https://www.curseforge.com/minecraft/mc-mods/optout/download/200'
 		});
 	});
+
+	it('routes shaderpacks, datapacks, and .zip entries without rejecting them as .jar', async () => {
+		const zip = await makePackZip({
+			minecraft: { version: '1.20.1', modLoaders: [{ id: 'forge-47.3.0', primary: true }] },
+			name: 'DeceasedCraft',
+			version: '5.11.24',
+			files: [
+				{ projectID: 1, fileID: 101, required: true },
+				{ projectID: 2, fileID: 102, required: true }
+			]
+		});
+		const resolved = await resolveCfPack(zip, {
+			getFiles: async () => [
+				{
+					id: 101,
+					modId: 1,
+					displayName: 'Complementary.zip',
+					fileName: 'Complementary.zip',
+					releaseType: CF_RELEASE.release,
+					fileLength: 100,
+					fileDate: '2026-01-01T00:00:00Z',
+					downloadUrl: 'https://edge.forgecdn.net/files/101/Complementary.zip',
+					fileFingerprint: 1,
+					hashes: [{ value: 'ABCDEF', algo: CF_HASH_ALGO.sha1 }],
+					gameVersions: ['1.20.1'],
+					dependencies: []
+				},
+				{
+					id: 102,
+					modId: 2,
+					displayName: 'Data.zip',
+					fileName: 'Data.zip',
+					releaseType: CF_RELEASE.release,
+					fileLength: 100,
+					fileDate: '2026-01-01T00:00:00Z',
+					downloadUrl: 'https://edge.forgecdn.net/files/102/Data.zip',
+					fileFingerprint: 2,
+					hashes: [{ value: '123456', algo: CF_HASH_ALGO.sha1 }],
+					gameVersions: ['1.20.1'],
+					dependencies: []
+				}
+			],
+			getMods: async () => [
+				{
+					id: 1,
+					classId: 6552,
+					name: 'Complementary Shaders',
+					slug: 'complementary',
+					summary: '',
+					downloadCount: 1,
+					logo: null,
+					authors: [],
+					categories: []
+				},
+				{
+					id: 2,
+					classId: 6945,
+					name: 'Custom Datapack',
+					slug: 'datapack',
+					summary: '',
+					downloadCount: 1,
+					logo: null,
+					authors: [],
+					categories: []
+				}
+			]
+		});
+		expect(resolved.mrpack.files.map((f) => f.path)).toEqual([
+			'shaderpacks/Complementary.zip',
+			'datapacks/Data.zip'
+		]);
+		expect(resolved.mrpack.files[0].hashes.sha1).toBe('abcdef');
+	});
 });
