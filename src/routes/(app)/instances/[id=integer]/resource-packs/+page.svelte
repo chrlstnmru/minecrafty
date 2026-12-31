@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import type { ModListItem } from '#lib/mods/mod-list.js';
+	import type { ModSource } from '#lib/schemas/common.js';
 
 	import { instanceResourcePackCatalog } from '#lib/catalog.js';
 	import * as Form from '#lib/components/form/index.js';
@@ -22,13 +23,18 @@
 		useResourcePack
 	} from '#lib/mods/packs.remote.js';
 	import { packOptionsSchema } from '#lib/schemas/packs.js';
+	import { hasCurseForgeKey } from '#lib/settings.remote.js';
 
 	// the route only matches when `[id=integer]` parses, so this is always a number
 	const id = $derived(page.params.id!);
 	const catalog = $derived(instanceResourcePackCatalog(id));
 	const current = $derived(await serverPack(id));
 	const pack = $derived(current.pack);
-	const installedIds = $derived(new Set(pack ? [pack.projectId] : []));
+	const cfKey = hasCurseForgeKey();
+	let browseSource = $state<ModSource>('modrinth');
+	const installedIds = $derived(
+		new Set(pack && pack.source === browseSource ? [pack.projectId] : [])
+	);
 	const items = $derived<ModListItem[]>(
 		pack
 			? [
@@ -46,7 +52,8 @@
 						clientSide: null,
 						serverSide: null,
 						enabled: true,
-						fromModrinth: pack.source === 'modrinth'
+						fromModrinth: pack.source === 'modrinth',
+						source: pack.source
 					}
 				]
 			: []
@@ -66,9 +73,14 @@
 	const message = (e: unknown, fallback: string) =>
 		(e as { body?: { message?: string } }).body?.message ?? fallback;
 
-	async function use(projectId: string, title: string, versionId?: string) {
+	async function use(
+		projectId: string,
+		title: string,
+		versionId?: string,
+		source: ModSource = 'modrinth'
+	) {
 		try {
-			const res = await useResourcePack({ id, projectId, versionId });
+			const res = await useResourcePack({ id, projectId, versionId, source });
 			toast.success(`${title} is now the server resource pack`, {
 				description: `${res.version}. Applies the next time the server starts.`
 			});
@@ -97,8 +109,8 @@
 				<Card.Header>
 					<Card.Title>Server resource pack</Card.Title>
 					<Card.Description>
-						Players are prompted to download this pack from Modrinth when they join. Nothing is
-						stored on this host. Changes apply the next time the server starts.
+						Players are prompted to download this pack when they join. Nothing is stored on this
+						host. Changes apply the next time the server starts.
 					</Card.Description>
 				</Card.Header>
 				<Card.Content class="grid gap-4">
@@ -154,8 +166,10 @@
 		{:else}
 			<PackBrowser
 				{catalog}
+				bind:source={browseSource}
+				curseforgeConfigured={cfKey.current ?? false}
 				noun="resource pack"
-				description="From Modrinth, for this Minecraft version. Choosing one replaces the current server pack."
+				description="For this Minecraft version. Choosing one replaces the current server pack."
 				actionLabel="Use as server pack"
 				{installedIds}
 				onInstall={use}
@@ -168,10 +182,11 @@
 	<ModVersionsSheet
 		bind:open={pickerOpen}
 		{catalog}
+		source={pack.source}
 		projectId={pack.projectId}
 		title={pack.title}
 		noun="resource pack"
 		currentVersionId={pack.versionId}
-		onSelect={(versionId) => use(pack!.projectId, pack!.title, versionId)}
+		onSelect={(versionId) => use(pack!.projectId, pack!.title, versionId, pack!.source)}
 	/>
 {/if}

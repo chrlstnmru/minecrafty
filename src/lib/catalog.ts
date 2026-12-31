@@ -32,9 +32,10 @@ export const instanceModCatalog = (id: number): Catalog => ({
 });
 
 export const instanceResourcePackCatalog = (id: number): Catalog => ({
-	search: (query, limit) => searchPacks({ id, query, limit }),
-	versions: (projectId) => packVersions({ id, projectId }),
+	search: (query, limit, source = 'modrinth') => searchPacks({ id, query, limit, source }),
+	versions: (projectId, source = 'modrinth') => packVersions({ id, projectId, source }),
 	showsSides: false,
+	supportsCurseForge: true,
 	targetSummary: "this server's Minecraft version"
 });
 

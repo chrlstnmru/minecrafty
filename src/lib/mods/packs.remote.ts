@@ -4,6 +4,7 @@ import * as v from 'valibot';
 import * as packs from '#lib/mods/server/packs.js';
 import {
 	idSchema,
+	modSourceSchema,
 	projectIdSchema,
 	searchArgsSchema,
 	versionIdSchema
@@ -18,16 +19,19 @@ const id = idSchema;
 const projectId = projectIdSchema;
 const versionId = versionIdSchema;
 
-export const searchPacks = query(searchArgsSchema, async ({ id: instanceId, query, limit }) => {
-	requirePermission(instanceId, 'resource-packs');
-	return userFacing(() => packs.search(instanceId, query.trim(), limit));
-});
+export const searchPacks = query(
+	searchArgsSchema,
+	async ({ id: instanceId, query, limit, source }) => {
+		requirePermission(instanceId, 'resource-packs');
+		return userFacing(() => packs.search(instanceId, query.trim(), limit, source));
+	}
+);
 
 export const packVersions = query(
-	v.object({ id, projectId }),
-	async ({ id: instanceId, projectId }) => {
+	v.object({ id, projectId, source: v.optional(modSourceSchema, 'modrinth') }),
+	async ({ id: instanceId, projectId, source }) => {
 		requirePermission(instanceId, 'resource-packs');
-		return userFacing(() => packs.listPackVersions(instanceId, projectId));
+		return userFacing(() => packs.listPackVersions(instanceId, projectId, source));
 	}
 );
 
@@ -37,13 +41,13 @@ export const serverPack = query(id, async (instanceId) => {
 });
 
 export const useResourcePack = command(
-	v.object({ id, projectId, versionId }),
-	async ({ id: instanceId, projectId, versionId }) => {
+	v.object({ id, projectId, versionId, source: v.optional(modSourceSchema, 'modrinth') }),
+	async ({ id: instanceId, projectId, versionId, source }) => {
 		requirePermission(instanceId, 'resource-packs');
 		const result = await userFacing(() =>
 			run(instanceId, 'write', async (_, { progress }) => {
 				progress('Setting the server resource pack');
-				return packs.useAsServerPack(instanceId, projectId, versionId);
+				return packs.useAsServerPack(instanceId, projectId, versionId, source);
 			})
 		);
 		record({
