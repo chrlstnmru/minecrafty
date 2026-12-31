@@ -11,7 +11,7 @@ import { curseforgeSha1, validateCurseForgeFileName } from '#lib/mods/server/cur
 import { safeEntryName } from '#lib/safe-entry-name.js';
 import * as curseforge from '#lib/server/curseforge.js';
 import { CF_CLASS, type CurseForgeFile, type CurseForgeMod } from '#lib/server/curseforge.js';
-import { Zip, type ZipEntry } from '#lib/server/zip.js';
+import { extractZip, Zip, type ZipEntry } from '#lib/server/zip.js';
 
 import type { IndexFile, Mrpack, PackFields } from './mrpack';
 import type { PendingFile } from './pending-files';
@@ -242,6 +242,43 @@ function shouldSkipServerPackEntry(rel: string): boolean {
 	const lower = rel.toLowerCase();
 	if (SKIP_ROOT_FILES.has(lower)) return true;
 	return SKIP_ROOT_PATTERNS.some((re) => re.test(rel));
+}
+
+function detectWrapper(allNames: string[]): string {
+	const firstSegments = new Set(
+		allNames.map((raw) => {
+			const name = raw.replaceAll('\\', '/').replace(/^\/+/, '');
+			return name.includes('/') ? name.split('/')[0] : '';
+		})
+	);
+	const only = [...firstSegments][0];
+	return firstSegments.size === 1 && only && !only.includes('.') ? `${only}/` : '';
+}
+
+/**
+ * Streams an official CurseForge Server Pack zip straight from disk into `destination` without
+ * loading the archive into RAM. Strips any single top-level wrapper folder and omits launcher
+ * scripts / `libraries/` owned by the panel. Returns `{ files, hashes }` (SHA-1 per extracted file).
+ */
+export async function extractCfServerPack(
+	zipPath: string,
+	destination: string,
+	onProgress?: (done: number, total: number) => void
+) {
+	let wrapper: string | null = null;
+	return extractZip(zipPath, destination, {
+		overwrite: true,
+		onProgress,
+		map: (entryName, allNames) => {
+			if (wrapper === null) wrapper = detectWrapper(allNames);
+			const normalized = entryName.replaceAll('\\', '/').replace(/^\/+/, '');
+			const rel =
+				wrapper && normalized.startsWith(wrapper) ? normalized.slice(wrapper.length) : normalized;
+			if (!rel || rel.endsWith('/')) return null;
+			if (shouldSkipServerPackEntry(rel)) return null;
+			return rel;
+		}
+	});
 }
 
 /**

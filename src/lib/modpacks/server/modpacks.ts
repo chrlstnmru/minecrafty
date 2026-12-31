@@ -24,7 +24,7 @@ import { installBase, insertInstance, serverDir, type NewInstance } from '#lib/s
 import * as modrinth from '#lib/server/modrinth.js';
 import { curseforgeFingerprint } from '#lib/server/murmur2.js';
 
-import { readCfManifest, readCfServerPack, resolveCfPack, type CfTrackedMod } from './cfpack';
+import { extractCfServerPack, readCfManifest, resolveCfPack, type CfTrackedMod } from './cfpack';
 import { writeManifest } from './modpack-manifest';
 import { readMrpack, safeJoin, type IndexFile, type Mrpack } from './mrpack';
 import { writePendingFiles, type PendingFile } from './pending-files';
@@ -70,12 +70,19 @@ export type ModpackSummary = {
 	serverPack?: boolean;
 };
 
+type CurseForgeServerPackRef = {
+	fileId: number;
+	url: string;
+	sha1?: string;
+	fileLength: number;
+};
+
 export type LoadedPack = {
 	summary: ModpackSummary;
 	mrpack: Mrpack;
 	blocked?: PendingFile[];
 	curseforgeTracked?: Map<string, CfTrackedMod>;
-	isCurseForgeServerPack?: boolean;
+	curseforgeServerPack?: CurseForgeServerPackRef;
 };
 
 /** What a pack is, for the pages: the counts come from the pack, the names from where it was found. */
@@ -193,8 +200,8 @@ export async function loadCurseForgeModpack(
 
 	const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
 
-	// Prefer the official CurseForge Server Pack when published: server jars are pre-bundled with
-	// client-only mods stripped and zero third-party-blocked manual downloads.
+	// Prefer the official CurseForge Server Pack when published: only fetch its metadata here so
+	// preview stays instant and low-RAM; the actual archive downloads & streams in the background.
 	if (file.serverPackFileId) {
 		try {
 			const serverFile = await curseforge.getModFile(modId, file.serverPackFileId);
@@ -202,46 +209,46 @@ export async function loadCurseForgeModpack(
 				serverFile.downloadUrl ??
 				(await curseforge.getFileDownloadUrl(modId, file.serverPackFileId));
 			if (serverUrl && serverFile.fileLength <= MAX_SERVER_PACK_BYTES) {
-				const serverPath = join(cacheDir, `cf-server-${serverFile.id}.zip`);
-				const serverSha1 = curseforgeSha1(serverFile)?.toLowerCase();
-				if (!(await Bun.file(serverPath).exists())) {
-					await downloadFile(serverPath, {
-						url: serverUrl,
-						hash: serverSha1 ? { algo: 'sha1', value: serverSha1 } : undefined
-					});
-				}
 				const clientMeta = readCfManifest(bytes);
-				const serverBytes = new Uint8Array(await Bun.file(serverPath).arrayBuffer());
-				const serverMrpack = readCfServerPack(serverBytes, {
-					name: mod.name || clientMeta.manifest.name,
+				const name = mod.name || clientMeta.manifest.name;
+				const versionNumber = file.displayName || clientMeta.manifest.version || '1.0.0';
+				const mrpack: Mrpack = {
+					name,
 					summary: '',
-					versionNumber: file.displayName || clientMeta.manifest.version || '1.0.0',
+					versionNumber,
 					mcVersion: clientMeta.manifest.minecraft.version,
 					loader: clientMeta.loader,
-					loaderVersion: clientMeta.loaderVersion
-				});
-				if (serverMrpack) {
-					return {
-						mrpack: serverMrpack,
-						blocked: [],
-						isCurseForgeServerPack: true,
-						summary: {
-							...summarize(serverMrpack, {
-								projectId: String(mod.id),
-								versionId: String(file.id),
-								versionNumber: file.displayName || serverMrpack.versionNumber,
-								name: mod.name || serverMrpack.name,
-								iconUrl: mod.logo?.thumbnailUrl ?? mod.logo?.url ?? null
-							}),
-							downloadBytes: serverFile.fileLength,
-							blockedCount: 0,
-							serverPack: true
-						}
-					};
-				}
+					loaderVersion: clientMeta.loaderVersion,
+					files: [],
+					overrides: new Map(),
+					configs: () => new Map(),
+					read: () => new Uint8Array()
+				};
+				return {
+					mrpack,
+					blocked: [],
+					curseforgeServerPack: {
+						fileId: serverFile.id,
+						url: serverUrl,
+						sha1: curseforgeSha1(serverFile)?.toLowerCase(),
+						fileLength: serverFile.fileLength
+					},
+					summary: {
+						...summarize(mrpack, {
+							projectId: String(mod.id),
+							versionId: String(file.id),
+							versionNumber,
+							name,
+							iconUrl: mod.logo?.thumbnailUrl ?? mod.logo?.url ?? null
+						}),
+						downloadBytes: serverFile.fileLength,
+						blockedCount: 0,
+						serverPack: true
+					}
+				};
 			}
 		} catch {
-			// Fall back to resolving the client manifest if the server pack cannot be fetched/parsed
+			// Fall back to resolving the client manifest if server pack metadata cannot be fetched
 		}
 	}
 
@@ -425,15 +432,36 @@ async function finishImport(
 	progress('Installing the server');
 	await installBase(row, progress);
 
+	if (pack.curseforgeServerPack) {
+		const sp = pack.curseforgeServerPack;
+		pruneCache();
+		mkdirSync(cacheDir, { recursive: true });
+		const serverZipPath = join(cacheDir, `cf-server-${sp.fileId}.zip`);
+		if (!(await Bun.file(serverZipPath).exists())) {
+			progress('Downloading server pack', { done: 0, total: sp.fileLength, bytes: true });
+			await downloadFile(
+				serverZipPath,
+				{ url: sp.url, hash: sp.sha1 ? { algo: 'sha1', value: sp.sha1 } : undefined },
+				(done, total) => progress('Downloading server pack', { done, total, bytes: true })
+			);
+		}
+		progress('Extracting server pack');
+		const { hashes } = await extractCfServerPack(serverZipPath, server, (done, total) =>
+			progress('Extracting server pack', { done, total })
+		);
+		progress('Recording mods');
+		await trackCurseForgeServerPackMods(row.id, server);
+		writeManifest(row.id, { files: {}, overrides: hashes });
+		return;
+	}
+
 	await downloadFiles(server, pack.mrpack.files, progress);
 
 	progress('Copying configuration');
 	const overrides = await extractOverrides(pack.mrpack, server);
 
 	progress('Recording mods');
-	if (pack.isCurseForgeServerPack) {
-		await trackCurseForgeServerPackMods(row.id, server);
-	} else if (pack.curseforgeTracked) {
+	if (pack.curseforgeTracked) {
 		trackCurseForgeMods(row.id, pack.mrpack.files, pack.curseforgeTracked);
 	} else {
 		await trackMods(row.id, pack.mrpack.files);

@@ -180,12 +180,29 @@ function verifier(entry: ZipEntry) {
 	});
 }
 
+export type ExtractZipOptions = {
+	map?: (entryName: string, allNames: string[]) => string | null;
+	overwrite?: boolean;
+	onProgress?: (done: number, total: number) => void;
+};
+
 /**
- * Extracts every entry of `zipPath` straight from disk into `destination`, which should be empty
- * or new. Every name is checked before anything is written, nothing outside `destination` is ever
- * written, and each file's size and CRC are verified. Returns how many files were written.
+ * Extracts every entry of `zipPath` straight from disk into `destination`. Every name is checked
+ * before anything is written, nothing outside `destination` is ever written, and each file's size
+ * and CRC are verified. Optional `map` transforms or skips (`null`) each entry path; `onProgress`
+ * reports extracted files.
  */
-export async function extractZip(zipPath: string, destination: string) {
+export function extractZip(zipPath: string, destination: string): Promise<number>;
+export function extractZip(
+	zipPath: string,
+	destination: string,
+	opts: ExtractZipOptions
+): Promise<{ files: number; hashes: Record<string, string> }>;
+export async function extractZip(
+	zipPath: string,
+	destination: string,
+	opts?: ExtractZipOptions
+): Promise<number | { files: number; hashes: Record<string, string> }> {
 	const root = resolve(destination);
 	mkdirSync(root, { recursive: true });
 	const fd = openSync(zipPath, 'r');
@@ -194,19 +211,27 @@ export async function extractZip(zipPath: string, destination: string) {
 		const tailLength = Math.min(fileSize, 22 + MAX_U16);
 		const { count, dirSize, dirOffset } = parseEocd(readAt(fd, fileSize - tailLength, tailLength));
 		const entries = parseCentralDirectory(readAt(fd, dirOffset, dirSize), count);
+		const allNames = opts?.map ? entries.filter((e) => !e.isDir).map((e) => e.name) : [];
 
-		const planned = entries.map((entry) => {
-			const name = safeEntryName(entry.name);
+		const planned: { entry: ZipEntry; rel: string; target: string }[] = [];
+		for (const entry of entries) {
+			const mapped = opts?.map ? opts.map(entry.name, allNames) : entry.name;
+			if (mapped === null) continue;
+			const name = safeEntryName(mapped);
 			if (!name) throw new Error(`Unsafe path in the archive: ${entry.name}`);
 			const target = resolve(root, name);
 			if (!target.startsWith(root + sep))
 				throw new Error(`Unsafe path in the archive: ${entry.name}`);
 			validateEntry(entry);
-			return { entry, target };
-		});
+			planned.push({ entry, rel: name, target });
+		}
 
+		const totalFiles = planned.filter((p) => !p.entry.isDir).length;
 		let files = 0;
-		for (const { entry, target } of planned) {
+		const hashes: Record<string, string> = {};
+		const writeFlags = opts?.overwrite ? 'w' : 'wx';
+
+		for (const { entry, rel, target } of planned) {
 			if (entry.isDir) {
 				mkdirSync(target, { recursive: true });
 				continue;
@@ -214,7 +239,8 @@ export async function extractZip(zipPath: string, destination: string) {
 			mkdirSync(dirname(target), { recursive: true });
 			const start = localDataOffset(readAt(fd, entry.offset, 30), entry.offset);
 
-			const out = createWriteStream(target, { flags: 'wx' });
+			const out = createWriteStream(target, { flags: writeFlags });
+			const hasher = new Bun.CryptoHasher('sha1');
 			if (entry.compressedSize === 0 && entry.size === 0) {
 				if (entry.crc !== 0) throw new Error(`${entry.name} is corrupt`);
 				out.end();
@@ -224,15 +250,23 @@ export async function extractZip(zipPath: string, destination: string) {
 					start,
 					end: start + entry.compressedSize - 1
 				});
+				const sha = new Transform({
+					transform(chunk: Buffer, _encoding, callback) {
+						hasher.update(chunk);
+						callback(null, chunk);
+					}
+				});
 				const stages =
 					entry.method === 8
-						? [source, createInflateRaw(), verifier(entry), out]
-						: [source, verifier(entry), out];
+						? [source, createInflateRaw(), verifier(entry), sha, out]
+						: [source, verifier(entry), sha, out];
 				await pipeline(stages as [typeof source, ...Transform[], typeof out]);
 			}
+			hashes[rel] = hasher.digest('hex');
 			files++;
+			opts?.onProgress?.(files, totalFiles);
 		}
-		return files;
+		return opts ? { files, hashes } : files;
 	} finally {
 		closeSync(fd);
 	}
