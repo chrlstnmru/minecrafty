@@ -52,7 +52,8 @@
 		<Sheet.Header>
 			<Sheet.Title>{title}</Sheet.Title>
 			<Sheet.Description>
-				Versions that run on {catalog.targetSummary}.{#if catalog.showsSides}
+				Versions that run on {catalog.targetSummary}.
+				{#if catalog.showsSides}
 					Required dependencies are installed with the {noun}.
 				{/if}
 			</Sheet.Description>
