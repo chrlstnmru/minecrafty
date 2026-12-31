@@ -178,7 +178,7 @@ export async function loadCurseForgeModpack(
 	pruneCache();
 	mkdirSync(cacheDir, { recursive: true });
 	const path = join(cacheDir, `cf-${fileId}.zip`);
-	const sha1Hash = curseforgeSha1(file);
+	const sha1Hash = curseforgeSha1(file)?.toLowerCase();
 	if (!(await Bun.file(path).exists())) {
 		await downloadFile(path, {
 			url,

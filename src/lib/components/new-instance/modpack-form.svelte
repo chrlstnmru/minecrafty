@@ -291,7 +291,10 @@
 							<Skeleton class="h-4 w-1/3" />
 						</div>
 					{:else if preview?.error}
-						<p class="text-destructive" role="alert">Could not read this modpack version.</p>
+						<p class="text-destructive" role="alert">
+							{(preview.error as { body?: { message?: string } }).body?.message ??
+								'Could not read this modpack version.'}
+						</p>
 					{:else if preview?.current}
 						{const s = $derived(preview.current)}
 						<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">

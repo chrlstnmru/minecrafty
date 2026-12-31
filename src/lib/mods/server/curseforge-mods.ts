@@ -73,7 +73,7 @@ export function validateCurseForgeFileName(
 ) {
 	if (extension === null) return file.fileName;
 	const name = basename(file.fileName);
-	if (name !== file.fileName || name.startsWith('.') || !name.endsWith(extension))
+	if (name !== file.fileName || name.startsWith('.') || !name.toLowerCase().endsWith(extension))
 		throw new Error(`Refusing unexpected file name "${file.fileName}"`);
 	return name;
 }

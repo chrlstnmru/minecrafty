@@ -71,23 +71,30 @@ export function parseCfLoader(id: string): { loader: Loader; loaderVersion: stri
 	return null;
 }
 
-function folderForClass(classId?: number): string {
+const CF_CLASS_SHADERS = 6552;
+const CF_CLASS_DATAPACKS = 6945;
+
+function folderForClass(classId?: number, fileName?: string): string {
 	if (classId === CF_CLASS.resourcePacks) return 'resourcepacks';
 	if (classId === CF_CLASS.plugins) return 'plugins';
+	if (classId === CF_CLASS_SHADERS) return 'shaderpacks';
+	if (classId === CF_CLASS_DATAPACKS) return 'datapacks';
+	if (fileName && fileName.toLowerCase().endsWith('.zip')) return 'resourcepacks';
 	return 'mods';
 }
 
 function readOverrides(zip: Zip, folder: string) {
-	const prefix = `${folder.replace(/^\/+|\/+$/g, '')}/`;
+	const prefix = `${folder.replaceAll('\\', '/').replace(/^\/+|\/+$/g, '')}/`;
 	const found = new Map<string, ZipEntry>();
 	let total = 0;
 	for (const entry of zip.entries) {
-		if (entry.isDir || !entry.name.startsWith(prefix)) continue;
+		const name = entry.name.replaceAll('\\', '/');
+		if (entry.isDir || !name.startsWith(prefix)) continue;
 		if (entry.size > MAX_FILE_BYTES) throw new Error(`${entry.name} is too large`);
 		total += entry.size;
 		if (total > MAX_EXTRACT_BYTES) throw new Error('The modpack unpacks to too much data');
-		const rel = entry.name.slice(prefix.length);
-		const safe = safeEntryName(rel.replaceAll('\\', '/'));
+		const rel = name.slice(prefix.length);
+		const safe = safeEntryName(rel);
 		if (isAbsolute(rel) || !safe) throw new Error(`Refusing unsafe path "${rel}"`);
 		found.set(safe, entry);
 	}
@@ -99,7 +106,8 @@ export function readCfManifest(bytes: Uint8Array) {
 	const entry = zip.find('manifest.json');
 	if (!entry) throw new Error('This is not a CurseForge modpack (manifest.json is missing)');
 	if (entry.size > MAX_MANIFEST_BYTES) throw new Error('The modpack manifest is too large');
-	const manifest = JSON.parse(new TextDecoder().decode(zip.read(entry))) as CfManifest;
+	const text = new TextDecoder().decode(zip.read(entry)).replace(/^\uFEFF/, '');
+	const manifest = JSON.parse(text) as CfManifest;
 	if (!manifest.minecraft?.version || !manifest.name)
 		throw new Error('The CurseForge modpack manifest is incomplete');
 
@@ -147,11 +155,11 @@ export async function resolveCfPack(
 		const cfFile = fileById.get(entry.fileID);
 		if (!cfFile) continue;
 		const cfMod = modById.get(entry.projectID);
-		const folder = folderForClass(cfMod?.classId);
-		const ext = folder === 'resourcepacks' ? '.zip' : '.jar';
+		const folder = folderForClass(cfMod?.classId, cfFile.fileName);
+		const ext = cfFile.fileName.toLowerCase().endsWith('.zip') ? '.zip' : '.jar';
 		const filename = validateCurseForgeFileName(cfFile, ext);
 		const path = `${folder}/${filename}`;
-		const sha1 = curseforgeSha1(cfFile);
+		const sha1 = curseforgeSha1(cfFile)?.toLowerCase();
 		const title = cfMod?.name ?? filename;
 		const versionNumber = cfFile.displayName || cfFile.fileName;
 		const iconUrl = cfMod?.logo?.thumbnailUrl ?? cfMod?.logo?.url ?? null;
